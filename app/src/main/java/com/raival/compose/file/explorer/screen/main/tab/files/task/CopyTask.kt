@@ -360,7 +360,7 @@ class CopyTask(
     private fun finalizeTask() {
         if (progressMonitor.status != TaskStatus.RUNNING) return
 
-        val summary = buildString {
+        val summaryText = buildString {
             pendingFiles.forEach { content ->
                 append(content.content.displayName)
                 append(" -> ")
@@ -380,7 +380,7 @@ class CopyTask(
         progressMonitor.apply {
             status = if (hasFailures) TaskStatus.FAILED else TaskStatus.SUCCESS
             if (!hasFailures) progress = 1.0f
-            summary = summary.ifEmpty { globalClass.getString(R.string.task_completed) }
+            summary = summaryText.ifEmpty { globalClass.getString(R.string.task_completed) }
         }
     }
 

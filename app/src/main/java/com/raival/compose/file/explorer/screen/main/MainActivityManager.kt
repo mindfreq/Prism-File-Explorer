@@ -324,7 +324,7 @@ class MainActivityManager {
             globalClass.textEditorManager.fileInstanceList.apply {
                 forEach {
                     if (it.requireSave) {
-                        AtomicFileWriter.writeText(it.file, it.content.toString())
+                        AtomicFileWriter.writeText(it.file.file, it.content.toString())
                     }
                 }
                 clear()

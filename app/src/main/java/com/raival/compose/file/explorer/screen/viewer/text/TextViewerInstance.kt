@@ -353,7 +353,7 @@ class TextViewerInstance(
     fun updateSymbols(): List<SymbolHolder> {
         if (!customSymbolsFile.exists()) {
             AtomicFileWriter.writeText(
-                customSymbolsFile,
+                customSymbolsFile.file,
                 GsonBuilder().setPrettyPrinting().create().toJson(defaultSymbolHolders)
             )
         }

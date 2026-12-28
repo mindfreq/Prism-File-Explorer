@@ -17,7 +17,7 @@ fun readArchiveEntryMetadata(archive: File): List<ArchiveEntryMetadata> {
                 uncompressedSize = header.uncompressedSize,
                 isDirectory = header.isDirectory,
                 isSymlink = isUnixSymlinkExternalAttributes(header.externalFileAttributes),
-                lastModified = header.lastModifiedTime
+                lastModified = header.lastModifiedTimeEpoch
             )
         }
     }

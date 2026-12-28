@@ -94,7 +94,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
     // ---------------------------------------------------------------- roots
 
     override fun queryRoots(projection: Array<String>?): Cursor {
-        val context = requireContext()
+        val context = providerContext()
         val columns = projection ?: DEFAULT_ROOT_PROJECTION
         val cursor = MatrixCursor(columns)
         val hasAccess = StorageRoots.hasStorageAccess(context)
@@ -121,7 +121,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
     // ------------------------------------------------------------- querying
 
     override fun queryDocument(documentId: String, projection: Array<String>?): Cursor {
-        val context = requireContext()
+        val context = providerContext()
         val resolved = resolve(documentId)
         // The root document itself stays queryable without access so the
         // picker can render the (empty, restricted) root; children do not.
@@ -140,7 +140,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
         projection: Array<String>?,
         sortOrder: String?
     ): Cursor {
-        val context = requireContext()
+        val context = providerContext()
         val parent = resolve(parentDocumentId)
         val columns = projection ?: DEFAULT_DOCUMENT_PROJECTION
         val cursor = MatrixCursor(columns)
@@ -173,7 +173,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
     }
 
     override fun getDocumentType(documentId: String): String {
-        val context = requireContext()
+        val context = providerContext()
         val resolved = resolve(documentId)
         if (!resolved.isRoot) requireStorageAccess(context)
         return StorageRoots.mimeTypeForFile(resolved.file)
@@ -211,7 +211,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
         mode: String,
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
-        val context = requireContext()
+        val context = providerContext()
         requireStorageAccess(context)
         if (mode !in SUPPORTED_OPEN_MODES) {
             throw FileNotFoundException("Unsupported open mode: $mode")
@@ -243,7 +243,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
         mimeType: String,
         displayName: String
     ): String {
-        val context = requireContext()
+        val context = providerContext()
         requireStorageAccess(context)
         val parent = resolve(parentDocumentId)
         if (!parent.file.isDirectory) {
@@ -295,7 +295,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
     }
 
     override fun deleteDocument(documentId: String) {
-        val context = requireContext()
+        val context = providerContext()
         requireStorageAccess(context)
         val resolved = resolve(documentId)
         if (resolved.isRoot) {
@@ -309,7 +309,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
     }
 
     override fun renameDocument(documentId: String, displayName: String): String? {
-        val context = requireContext()
+        val context = providerContext()
         requireStorageAccess(context)
         val resolved = resolve(documentId)
         if (resolved.isRoot) {
@@ -342,7 +342,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
 
     // -------------------------------------------------------------- helpers
 
-    private fun requireContext(): Context =
+    private fun providerContext(): Context =
         context ?: throw FileNotFoundException("Provider is not initialized")
 
     private fun requireStorageAccess(context: Context) {
@@ -358,7 +358,7 @@ class PrismDocumentsProvider : DocumentsProvider() {
      * DocumentsProvider contract.
      */
     private fun resolve(documentId: String): ResolvedDocument {
-        val context = requireContext()
+        val context = providerContext()
         val decoded = decodeDocumentId(documentId)
             ?: throw FileNotFoundException("Invalid document id: $documentId")
         val root = StorageRoots.roots(context).firstOrNull { it.id == decoded.rootId }
