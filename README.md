@@ -1,7 +1,5 @@
-> [!IMPORTANT]  
-> **This repository is no longer actively maintained.**  
-> An actively maintained fork is available at **[techflyers/Prism-File-Explorer](https://github.com/techflyers/Prism-File-Explorer)**.  
-> Please direct new issues, pull requests, and feature requests to the fork. If you are maintaining another active fork and would like it listed here, feel free to reach out.
+> [!NOTE]
+> This is a maintained fork of the original [Raival-e/Prism-File-Explorer](https://github.com/Raival-e/Prism-File-Explorer), which is no longer actively maintained. All credit for the original app goes to Raival-e. Please direct issues and pull requests for this fork here.
 
 <div align="center">
 
@@ -11,17 +9,25 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Android-brightgreen.svg?logo=android)](https://www.android.com/)
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Release](https://img.shields.io/github/v/release/Raival-e/Prism-File-Explorer?label=Release)](https://github.com/Raival-e/Prism-File-Explorer/releases)
-[![APK Downloads](https://img.shields.io/github/downloads/Raival-e/Prism-File-Explorer/total.svg?label=APK%20Downloads)](https://github.com/Raival-e/Prism-File-Explorer/releases)
-[![Stars](https://img.shields.io/github/stars/Raival-e/Prism-File-Explorer?style=flat&logo=github)](https://github.com/Raival-e/Prism-File-Explorer/stargazers)
-[![Forks](https://img.shields.io/github/forks/Raival-e/Prism-File-Explorer?style=flat&logo=github)](https://github.com/Raival-e/Prism-File-Explorer/network/members)
-[<img src="https://shields.rbtlog.dev/simple/com.raival.compose.file.explorer" alt="RB shield">](https://shields.rbtlog.dev/com.raival.compose.file.explorer)
+[![Release](https://img.shields.io/github/v/release/mindfreq/Prism-File-Explorer?label=Release)](https://github.com/mindfreq/Prism-File-Explorer/releases)
+[![APK Downloads](https://img.shields.io/github/downloads/mindfreq/Prism-File-Explorer/total.svg?label=APK%20Downloads)](https://github.com/mindfreq/Prism-File-Explorer/releases)
+[![Stars](https://img.shields.io/github/stars/mindfreq/Prism-File-Explorer?style=flat&logo=github)](https://github.com/mindfreq/Prism-File-Explorer/stargazers)
+[![Forks](https://img.shields.io/github/forks/mindfreq/Prism-File-Explorer?style=flat&logo=github)](https://github.com/mindfreq/Prism-File-Explorer/network/members)
 
 **A modern, feature-rich, and lightweight file manager for Android, built entirely with Kotlin and Jetpack Compose.**
 
 *Delivering a seamless file management experience with a beautiful Material Design interface*
 
 </div>
+
+---
+
+## 🔒 Privacy
+
+- **No update checking, no ads, no analytics, no tracking.** There are no analytics or advertising libraries in the app.
+- **Works fully offline.** Your files and the app's own data stay on your device; nothing is sent anywhere.
+
+The app does request broad storage access, because managing all your files is its job. That permission is used only to browse and operate on files you choose to manage.
 
 ---
 
@@ -94,14 +100,11 @@
 
 | Platform            | Link                                                                                                                                                                                                                                                                                                                                                                        |
 |---------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **GitHub Releases** | [![GitHub](https://img.shields.io/badge/GitHub-Download-black?style=for-the-badge&logo=github)](https://github.com/Raival-e/Prism-File-Explorer/releases)                                                                                                                                                                                                                   |
-| **IzzyOnDroid**     | [![IzzyOnDroid](https://img.shields.io/badge/IzzyOnDroid-Download-green?style=for-the-badge)](https://apt.izzysoft.de/fdroid/index/apk/com.raival.compose.file.explorer)                                                                                                                                                                                                    |
-| **Obtainium**       | [![Obtainium](https://img.shields.io/badge/Obtainium-Download-blue?style=for-the-badge)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.raival.compose.file.explorer%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FRaival-e%2FPrism-File-Explorer%22%2C%22author%22%3A%22Raival-e%22%2C%22name%22%3A%22File%20Explorer%20Compose%22%7D) |
-| **OpenApk**         | [![OpenApk](https://img.shields.io/badge/OpenApk-Download-purple?style=for-the-badge)](https://www.openapk.net/file-explorer/com.raival.compose.file.explorer/)                                                                                                                                                                                                             |
+| **GitHub Releases** | [![GitHub](https://img.shields.io/badge/GitHub-Download-black?style=for-the-badge&logo=github)](https://github.com/mindfreq/Prism-File-Explorer/releases)                                                                                                                                                                                                                   |
 
 ### 📋 System Requirements
 
-- **Android Version**: 6.0 (API 23) or higher
+- **Android Version**: 8.0 (API 26) or higher (target SDK 36)
 - **Permissions**: Storage access for file management
 
 ---
@@ -112,7 +115,7 @@
 |--------------------------------------------------------------------------------------------------------------------------|--------------------------|---------------|
 | ![Kotlin](https://img.shields.io/badge/Kotlin-7F52FF?style=flat&logo=kotlin&logoColor=white)                             | **Programming Language** | Latest        |
 | ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-4285F4?style=flat&logo=jetpackcompose&logoColor=white) | **UI Framework**         | Latest Stable |
-| ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat&logo=android&logoColor=white)                          | **Platform**             | SDK 34+       |
+| ![Android](https://img.shields.io/badge/Android-3DDC84?style=flat&logo=android&logoColor=white)                          | **Platform**             | SDK 36       |
 | ![Material Design](https://img.shields.io/badge/Material%20Design-757575?style=flat&logo=materialdesign&logoColor=white) | **Design System**        | Material 3    |
 
 
@@ -130,7 +133,7 @@
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/Raival-e/Prism-File-Explorer.git
+   git clone https://github.com/mindfreq/Prism-File-Explorer.git
    cd Prism-File-Explorer
    ```
 
@@ -145,8 +148,6 @@
 
 ## 🤝 Contributing
 
-> [!NOTE]  
-> Since this repository is inactive, please submit contributions and pull requests to the active fork: **[techflyers/Prism-File-Explorer](https://github.com/techflyers/Prism-File-Explorer)**.
 
 1. **Fork** the repository
 2. **Create** a feature branch (`git checkout -b feature/amazing-feature`)
@@ -158,23 +159,6 @@
 
 - Follow Kotlin coding conventions
 - Write meaningful commit messages
-
----
-
-## 📊 Project Stats
-
-![GitHub stats](https://github-readme-stats.vercel.app/api?username=Raival-e&repo=Prism-File-Explorer&show_icons=true&theme=default)
-
----
-
-## ☕ Support the Project
-
-If you find **Prism File Explorer** useful and would like to support its development, consider
-buying me a coffee! Your support helps me maintain and improve this project.
-
-[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://www.buymeacoffee.com/RaivalR)
-
-*Every contribution, no matter how small, helps keep this project alive and growing! ❤️*
 
 ---
 
@@ -206,4 +190,4 @@ See the [LICENSE](LICENSE) file for the full license text.
 
 **⭐ If you find this project useful, please consider giving it a star!**
 
-[![Star History](https://img.shields.io/github/stars/Raival-e/Prism-File-Explorer?style=social)](https://github.com/Raival-e/Prism-File-Explorer/stargazers)
+[![Star History](https://img.shields.io/github/stars/mindfreq/Prism-File-Explorer?style=social)](https://github.com/mindfreq/Prism-File-Explorer/stargazers)
