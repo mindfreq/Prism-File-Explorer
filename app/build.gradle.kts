@@ -13,8 +13,8 @@ android {
         applicationId = "com.raival.compose.file.explorer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.3.2"
+        versionCode = 11
+        versionName = "1.3.3"
     }
 
     dependenciesInfo {
@@ -22,8 +22,24 @@ android {
         includeInBundle = false
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = System.getenv("PRISM_KEYSTORE_PATH")
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("PRISM_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PRISM_KEY_ALIAS")
+                keyPassword = System.getenv("PRISM_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (!System.getenv("PRISM_KEYSTORE_PATH").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            isShrinkResources = true
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -46,15 +62,21 @@ android {
     baselineProfile {
         dexLayoutOptimization = true
     }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+    }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
     "baselineProfile"(project(":baselineprofile"))
     implementation(libs.androidx.profileinstaller)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
-
-    // Local/File-based dependencies
-    implementation(files("libs/APKEditor.jar"))
 
     // AndroidX - Core & Lifecycle
     implementation(libs.androidx.activity.compose)
@@ -92,18 +114,16 @@ dependencies {
     implementation(libs.okio)
 
     // Third-Party UI/Compose Utilities
-    implementation(libs.accompanist.systemuicontroller)
     implementation(libs.cascade.compose)
     implementation(libs.compose.swipebox)
     implementation(libs.grid)
-    implementation(libs.lazycolumnscrollbar)
     implementation(libs.reorderable)
     implementation(libs.zoomable)
 
     // Third-Party General Utilities
-    implementation(libs.apksig)
-    implementation(libs.commons.net)
     implementation(libs.gson)
     implementation(libs.storage)
     implementation(libs.zip4j)
+
+    testImplementation(libs.junit4)
 }

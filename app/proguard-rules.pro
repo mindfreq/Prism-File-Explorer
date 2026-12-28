@@ -20,10 +20,11 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--keep class com.raival.compose.file.explorer.** { *; }
+-keep class com.raival.compose.file.explorer.App { *; }
+-keep class * extends android.app.Activity { *; }
+-keep class * extends android.app.Service { *; }
 -keep class org.eclipse.tm4e.** { *; }
 -keep class org.joni.** { *; }
 -keep class android.content.** { *; }
--keep class com.android.apksig.** { *; }
 
 -keepnames interface * { *; }
