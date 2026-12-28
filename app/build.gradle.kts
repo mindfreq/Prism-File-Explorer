@@ -28,7 +28,7 @@ android {
             if (!keystorePath.isNullOrBlank()) {
                 storeFile = file(keystorePath)
                 storePassword = System.getenv("PRISM_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("PRISM_KEY_ALIAS")
+                keyAlias = System.getenv("PRISM_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "prism"
                 keyPassword = System.getenv("PRISM_KEY_PASSWORD")
             }
         }
