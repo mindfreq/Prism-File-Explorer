@@ -4,9 +4,20 @@ import android.content.Context
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
+import com.raival.compose.file.explorer.common.ArchiveExtractionBudget
+import com.raival.compose.file.explorer.common.ArchiveSafetyLimits
+import com.raival.compose.file.explorer.common.MediaStoreRefresh
 import com.raival.compose.file.explorer.common.emptyString
+import com.raival.compose.file.explorer.common.ensureParentDirectoriesContained
+import com.raival.compose.file.explorer.common.joinArchivePath
+import com.raival.compose.file.explorer.common.modifyArchiveAtomically
+import com.raival.compose.file.explorer.common.normalizeArchiveEntryPath
+import com.raival.compose.file.explorer.common.readArchiveEntryMetadataByPath
+import com.raival.compose.file.explorer.common.resolveContained
 import com.raival.compose.file.explorer.common.showMsg
 import com.raival.compose.file.explorer.common.toFormattedSize
+import com.raival.compose.file.explorer.common.validateSingleFileName
+import com.raival.compose.file.explorer.common.writeFileAtomically
 import com.raival.compose.file.explorer.screen.main.tab.files.FilesTab
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.ContentCount
 import com.raival.compose.file.explorer.screen.main.tab.files.zip.ZipTree
@@ -15,7 +26,6 @@ import kotlinx.coroutines.runBlocking
 import net.lingala.zip4j.ZipFile
 import net.lingala.zip4j.model.ZipParameters
 import java.io.ByteArrayInputStream
-import java.io.File
 
 class ZipFileHolder(
     val zipTree: ZipTree,
@@ -74,7 +84,7 @@ class ZipFileHolder(
     }
 
     override suspend fun getParent(): ContentHolder? {
-        if (!node.path.contains(File.separator) && node.path.isNotEmpty()) {
+        if (!node.path.contains('/') && node.path.isNotEmpty()) {
             return ZipFileHolder(zipTree, zipTree.getRootNode())
         }
 
@@ -94,39 +104,53 @@ class ZipFileHolder(
     }
 
     override suspend fun createSubFile(name: String, onCreated: (ContentHolder?) -> Unit) {
-        val path = "${if (uniquePath.isEmpty()) emptyString else "$uniquePath/"}$name"
-        val params = ZipParameters().apply {
-            fileNameInZip = path
-            isOverrideExistingFilesInZip = false
-        }
-
-        ZipFile(zipTree.source.file).use { zipFile ->
-            zipFile.addStream(ByteArrayInputStream(ByteArray(0)), params)
-        }
-
-        zipTree.prepare()
-
-        zipTree.findNodeByPath(path)?.let {
-            onCreated(ZipFileHolder(zipTree, it))
-        } ?: onCreated(null)
+        createSubEntry(name, isFolder = false, onCreated)
     }
 
     override suspend fun createSubFolder(name: String, onCreated: (ContentHolder?) -> Unit) {
-        val path = "${if (uniquePath.isEmpty()) emptyString else "$uniquePath/"}$name/"
-        val params = ZipParameters().apply {
-            fileNameInZip = path
-            isOverrideExistingFilesInZip = false
+        createSubEntry(name, isFolder = true, onCreated)
+    }
+
+    /**
+     * Creates an empty file/folder entry inside the archive. The name must be
+     * a single path segment (it can never escape this folder inside the
+     * archive), an existing entry is never overwritten, and the archive file
+     * is replaced atomically so a failure cannot corrupt it.
+     */
+    private fun createSubEntry(
+        name: String,
+        isFolder: Boolean,
+        onCreated: (ContentHolder?) -> Unit
+    ) {
+        try {
+            validateSingleFileName(name)
+            val path = joinArchivePath(uniquePath, name)
+            val entryName = if (isFolder) "$path/" else path
+
+            modifyArchiveAtomically(zipTree.source.file) { tempArchive ->
+                ZipFile(tempArchive).use { zipFile ->
+                    if (zipFile.getFileHeader(path) != null ||
+                        zipFile.getFileHeader(entryName) != null
+                    ) {
+                        throw IllegalStateException("Entry already exists in archive: $path")
+                    }
+                    val params = ZipParameters().apply {
+                        fileNameInZip = entryName
+                        isOverrideExistingFilesInZip = false
+                    }
+                    zipFile.addStream(ByteArrayInputStream(ByteArray(0)), params)
+                }
+            }
+            MediaStoreRefresh.refresh(globalClass, zipTree.source.file)
+
+            zipTree.prepare()
+            zipTree.findNodeByPath(path)?.let {
+                onCreated(ZipFileHolder(zipTree, it))
+            } ?: onCreated(null)
+        } catch (e: Exception) {
+            logger.logError(e)
+            onCreated(null)
         }
-
-        ZipFile(zipTree.source.file).use { zipFile ->
-            zipFile.addStream(ByteArrayInputStream(ByteArray(0)), params)
-        }
-
-        zipTree.prepare()
-
-        zipTree.findNodeByPath(path.trimEnd('/'))?.let {
-            onCreated(ZipFileHolder(zipTree, it))
-        } ?: onCreated(null)
     }
 
     override suspend fun getContentCount() = contentListCount
@@ -158,8 +182,14 @@ class ZipFileHolder(
         } else {
             (globalClass.mainActivityManager.getActiveTab() as? FilesTab)?.extractZipHolderForPreview(
                 this
-            ) {
-                val file = zipTree.getExtractionDestinationFile(node)
+            ) { extractedDirPath ->
+                // An empty path means extraction failed; never fall back to
+                // opening a stale preview file in that case.
+                val file = if (extractedDirPath.isEmpty()) {
+                    null
+                } else {
+                    zipTree.getExtractionDestinationFile(node)
+                }
                 if (file != null) {
                     zipTree.addExtractedFile(node, file)
                     file.open(context, anonymous, skipSupportedExtensions, customMimeType)
@@ -170,19 +200,59 @@ class ZipFileHolder(
         }
     }
 
+    /**
+     * Extracts this entry into the preview folder and returns that folder's
+     * path, or an empty string on failure. The destination is containment
+     * checked, symbolic-link entries are refused, the extracted size is
+     * budgeted while streaming, and the file is written atomically so a
+     * failed extraction never leaves a partial preview behind.
+     */
     suspend fun extractForPreview(): String {
-        val path = zipTree.createExtractionDestinationDirFor(node).absolutePath
-        try {
-            ZipFile(zipTree.source.file).use { zipFile ->
-                zipFile.extractFile(
-                    node.path,
-                    zipTree.cleanOnExitDir.uniquePath
-                )
+        return try {
+            val entryPath = normalizeArchiveEntryPath(node.path)
+            val metadata = readArchiveEntryMetadataByPath(zipTree.source.file)[entryPath]
+                ?: throw IllegalStateException("Entry not found in archive: $entryPath")
+            if (metadata.isDirectory || metadata.isSymlink) {
+                throw IllegalStateException("Entry cannot be previewed: $entryPath")
             }
+
+            val destinationDir = zipTree.createExtractionDestinationDirFor(node)
+            val destinationFile = resolveContained(
+                zipTree.cleanOnExitDir.file,
+                entryPath,
+                treatBackslashAsSeparator = true
+            )
+            ensureParentDirectoriesContained(zipTree.cleanOnExitDir.file, destinationFile)
+
+            val budget = ArchiveExtractionBudget(
+                maxTotalBytes = ArchiveSafetyLimits.MAX_PREVIEW_BYTES,
+                maxEntryBytes = ArchiveSafetyLimits.MAX_PREVIEW_BYTES
+            )
+            ZipFile(zipTree.source.file).use { zipFile ->
+                val header = zipFile.getFileHeader(metadata.name)
+                    ?: throw IllegalStateException("Entry not found in archive: $entryPath")
+                zipFile.getInputStream(header).use { input ->
+                    writeFileAtomically(
+                        destination = destinationFile,
+                        overwrite = true,
+                        expectedSize = metadata.uncompressedSize
+                            .takeIf { it >= 0 }
+                    ) { output ->
+                        budget.copyEntry(
+                            input = input,
+                            output = output,
+                            entryName = entryPath,
+                            compressedSize = metadata.compressedSize,
+                            declaredUncompressedSize = metadata.uncompressedSize
+                        )
+                    }
+                }
+            }
+            destinationDir.absolutePath
         } catch (e: Exception) {
             logger.logError(e)
+            emptyString
         }
-        return path
     }
 
     private suspend fun createDetails(): String {

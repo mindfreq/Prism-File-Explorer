@@ -6,6 +6,10 @@ import com.raival.compose.file.explorer.screen.main.tab.files.holder.ZipFileHold
 
 class ZipFileKeyer : Keyer<ZipFileHolder> {
     override fun key(data: ZipFileHolder, options: Options): String {
-        return "zip_file:${data.zipTree.source.file.absolutePath}:${data.uniquePath}"
+        // Include the archive's size and modification time so a cached image
+        // is never served after the archive entry was replaced.
+        val archive = data.zipTree.source.file
+        return "zip_file:${archive.absolutePath}:${archive.length()}:" +
+            "${archive.lastModified()}:${data.uniquePath}"
     }
 }

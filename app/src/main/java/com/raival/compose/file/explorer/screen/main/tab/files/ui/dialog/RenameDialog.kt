@@ -62,20 +62,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
-import com.google.accompanist.systemuicontroller.rememberSystemUiController
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.isNot
-import com.raival.compose.file.explorer.common.isValidAsFileName
 import com.raival.compose.file.explorer.common.ui.Space
 import com.raival.compose.file.explorer.screen.main.tab.files.FilesTab
 import com.raival.compose.file.explorer.screen.main.tab.files.coil.canUseCoil
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHolder
+import com.raival.compose.file.explorer.screen.textEditor.model.SearchRegex
 import com.raival.compose.file.explorer.screen.main.tab.files.task.RenameTask
 import com.raival.compose.file.explorer.screen.main.tab.files.task.RenameTask.Companion.transformFileName
 import com.raival.compose.file.explorer.screen.main.tab.files.task.RenameTaskParameters
@@ -97,18 +100,33 @@ fun RenameDialog(
                 mutableStateOf(tab.activeFolderContent.map { it.displayName }.toTypedArray())
             }
 
-            var newNameInput by remember { mutableStateOf(target.displayName) }
+            // Edit only the base name; the extension is shown as a suffix and
+            // preserved, so a rename can no longer silently drop or change
+            // it. Folders have no extension (a dot in a folder name is part
+            // of the name), so they edit the full name.
+            val nameParts = remember(target.uid) {
+                RenameRules.splitName(target.displayName, target.isFolder)
+            }
+            var newNameInput by remember { mutableStateOf(nameParts.baseName) }
             var error by remember { mutableStateOf("") }
+            val resolvedName = RenameRules.resolveSingleRename(
+                originalName = target.displayName,
+                typedName = newNameInput,
+                isFolder = target.isFolder
+            )
 
             LaunchedEffect(newNameInput) {
-                error = if (newNameInput.isBlank() || newNameInput == target.displayName) {
-                    emptyString
-                } else if (!newNameInput.isValidAsFileName()) {
-                    globalClass.getString(R.string.invalid_file_name)
-                } else if (listContent.contains(newNameInput)) {
-                    globalClass.getString(R.string.similar_file_exists)
-                } else {
-                    emptyString
+                error = when {
+                    newNameInput.isBlank() || resolvedName == target.displayName ->
+                        emptyString
+                    resolvedName == null ->
+                        globalClass.getString(R.string.invalid_file_name)
+                    RenameRules.collidesWithSibling(
+                        candidate = resolvedName ?: emptyString,
+                        originalName = target.displayName,
+                        siblingNames = listContent.asList()
+                    ) -> globalClass.getString(R.string.similar_file_exists)
+                    else -> emptyString
                 }
             }
 
@@ -150,6 +168,11 @@ fun RenameDialog(
                                 newNameInput = it
                             },
                             label = { Text(text = stringResource(R.string.new_name)) },
+                            suffix = if (nameParts.extension.isNotEmpty()) {
+                                { Text(text = nameParts.extensionWithDot) }
+                            } else {
+                                null
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(6.dp),
                             colors = TextFieldDefaults.colors(
@@ -185,15 +208,27 @@ fun RenameDialog(
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     tab.scope.launch {
-                                        if (newNameInput.isValidAsFileName()) {
+                                        val finalName = resolvedName
+                                        if (finalName == null) {
+                                            globalClass.showMsg(R.string.invalid_file_name)
+                                        } else {
                                             val similarFile =
-                                                tab.activeFolder.findFile(newNameInput)
-                                            if (similarFile == null) {
+                                                tab.activeFolder.findFile(finalName)
+                                            // On case-insensitive storage findFile()
+                                            // returns the item itself for a
+                                            // case-only rename; that is not a
+                                            // conflict and must not block it.
+                                            if (similarFile == null ||
+                                                similarFile.displayName.equals(
+                                                    target.displayName,
+                                                    ignoreCase = true
+                                                )
+                                            ) {
                                                 onDismissRequest()
                                                 globalClass.taskManager.addTaskAndRun(
                                                     task = RenameTask(sourceContent = tab.selectedFiles.values.toList()),
                                                     parameters = RenameTaskParameters(
-                                                        newName = newNameInput,
+                                                        newName = finalName,
                                                         toFind = emptyString,
                                                         toReplace = emptyString,
                                                         useRegex = false
@@ -202,12 +237,11 @@ fun RenameDialog(
                                             } else {
                                                 globalClass.showMsg(R.string.similar_file_exists)
                                             }
-                                        } else {
-                                            globalClass.showMsg(R.string.invalid_file_name)
                                         }
                                     }
                                 },
-                                enabled = error.isEmpty() && newNameInput.isNotBlank() && newNameInput isNot target.displayName,
+                                enabled = error.isEmpty() && resolvedName != null &&
+                                    resolvedName isNot target.displayName,
                                 shape = RoundedCornerShape(6.dp)
                             ) {
                                 Text(
@@ -289,9 +323,19 @@ fun AdvanceRenameDialog(
         currentList.addAll(originalList)
     }
 
+    var regexInvalid by remember { mutableStateOf(false) }
+
     fun preview() {
+        // transformFileName() compiles the find pattern as a regex; an
+        // unfinished pattern such as "(" used to crash here.
+        regexInvalid = useRegex && findInput.isNotEmpty() &&
+            !SearchRegex.isValidPattern(findInput)
         conflicts.clear()
         currentList.clear()
+        if (regexInvalid) {
+            currentList.addAll(originalList)
+            return
+        }
         val cumulativeNames = Array(originalList.size) { emptyString }
         originalList.forEachIndexed { index, reference ->
             val lastModified by lazy { reference.second.lastModified }
@@ -306,7 +350,12 @@ fun AdvanceRenameDialog(
 
             currentList.add(newFileName to reference.second)
 
-            if (cumulativeNames.contains(newFileName) || remainingFiles.contains(newFileName)) {
+            if (!RenameRules.isValidName(newFileName) ||
+                cumulativeNames.contains(newFileName) ||
+                remainingFiles.contains(newFileName)
+            ) {
+                // Invalid names (empty, separators, reserved, too long) are
+                // surfaced like conflicts so the rename cannot be confirmed.
                 conflicts.add(newFileName)
             } else {
                 cumulativeNames[index] = newFileName
@@ -323,10 +372,22 @@ fun AdvanceRenameDialog(
         )
     ) {
         val color = MaterialTheme.colorScheme.surfaceContainerHigh
-        val systemUiController = rememberSystemUiController()
-        DisposableEffect(systemUiController, useDarkIcons) {
-            systemUiController.setStatusBarColor(color = color, darkIcons = useDarkIcons)
-            onDispose {}
+        val view = LocalView.current
+        DisposableEffect(view, color, useDarkIcons) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            val previousStatusBarColor = window?.statusBarColor
+            if (window != null) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = color.toArgb()
+                WindowCompat.getInsetsController(window, view)
+                    .isAppearanceLightStatusBars = useDarkIcons
+            }
+            onDispose {
+                if (window != null && previousStatusBarColor != null) {
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = previousStatusBarColor
+                }
+            }
         }
 
         Card(
@@ -454,7 +515,7 @@ fun AdvanceRenameDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         FilterChip(
-                            onClick = { useRegex = !useRegex.also { isReady = false } },
+                            onClick = { useRegex = !useRegex.also { isReady = false; regexInvalid = false } },
                             label = {
                                 Text(
                                     text = stringResource(R.string.regex),
@@ -472,8 +533,15 @@ fun AdvanceRenameDialog(
                         TextField(
                             modifier = Modifier.weight(1f),
                             value = findInput,
-                            onValueChange = { findInput = it.also { isReady = false } },
+                            onValueChange = { findInput = it.also { isReady = false; regexInvalid = false } },
                             label = { Text(text = stringResource(R.string.text_to_find)) },
+                            isError = regexInvalid,
+                            supportingText = if (regexInvalid) {
+                                // No dedicated string resource yet; coordinator to localize.
+                                { Text(text = "Invalid regular expression") }
+                            } else {
+                                null
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             colors = TextFieldDefaults.colors(
@@ -736,7 +804,7 @@ fun AdvanceRenameDialog(
                                 )
                             } else {
                                 preview()
-                                isReady = true
+                                isReady = !regexInvalid
                             }
                         },
                         enabled = !isReady || conflicts.isEmpty(),

@@ -48,7 +48,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.accompanist.systemuicontroller.rememberSystemUiController
+import com.raival.compose.file.explorer.common.ui.StatusBarColorEffect
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
@@ -90,11 +90,7 @@ fun StartupTabsSettingsScreen(
             )
         ) {
             val color = MaterialTheme.colorScheme.surfaceContainerHigh
-            val systemUiController = rememberSystemUiController()
-            DisposableEffect(systemUiController, useDarkIcons) {
-                systemUiController.setStatusBarColor(color = color, darkIcons = useDarkIcons)
-                onDispose {}
-            }
+            StatusBarColorEffect(color = color, darkIcons = useDarkIcons)
 
             LaunchedEffect(Unit) {
                 val config = try {

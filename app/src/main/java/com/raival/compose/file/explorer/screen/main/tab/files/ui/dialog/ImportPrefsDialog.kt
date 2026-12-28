@@ -29,7 +29,10 @@ fun ImportPrefsDialog(
                     onClick = {
                         scope.launch {
                             try {
-                                importPreferences((tab.targetFile!! as LocalFileHolder).readText())
+                                // Bounded, validated import: an oversized or
+                                // malformed file is rejected before anything
+                                // is written.
+                                importPreferences((tab.targetFile!! as LocalFileHolder).file)
                                 showMsg(globalClass.getString(R.string.preferences_imported_successfully))
                                 onDismissRequest()
                             } catch (e: Exception) {

@@ -67,7 +67,6 @@ import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.icons.Github
 import com.raival.compose.file.explorer.common.icons.PrismIcons
-import com.raival.compose.file.explorer.common.icons.Upgrade
 import com.raival.compose.file.explorer.common.ui.Space
 import com.raival.compose.file.explorer.screen.logs.LogsActivity
 import kotlinx.coroutines.delay
@@ -75,14 +74,12 @@ import kotlinx.coroutines.delay
 @Composable
 fun AppInfoDialog(
     show: Boolean,
-    onDismiss: () -> Unit,
-    hasNewUpdate: Boolean
+    onDismiss: () -> Unit
 ) {
     val appIcon = AppCompatResources.getDrawable(globalClass, R.drawable.app_icon)
     val versionName =
         globalClass.packageManager.getPackageInfo(globalClass.packageName, 0).versionName
     val context = LocalContext.current
-    val newUpdate = globalClass.mainActivityManager.newUpdate
 
     var animateContent by remember { mutableStateOf(false) }
 
@@ -162,31 +159,6 @@ fun AppInfoDialog(
                                         contentDescription = null
                                     )
 
-                                    // Update indicator badge
-                                    if (hasNewUpdate) {
-                                        Box(
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .size(28.dp)
-                                                .background(
-                                                    color = MaterialTheme.colorScheme.error,
-                                                    shape = CircleShape
-                                                )
-                                                .border(
-                                                    width = 2.dp,
-                                                    color = MaterialTheme.colorScheme.surface,
-                                                    shape = CircleShape
-                                                ),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.NewReleases,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onError,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
                                 }
                             }
 
@@ -211,12 +183,7 @@ fun AppInfoDialog(
                                 visible = animateContent,
                                 enter = fadeIn(animationSpec = tween(delayMillis = 200))
                             ) {
-                                VersionBadge(
-                                    currentVersion = versionName
-                                        ?: stringResource(R.string.unknown),
-                                    newVersion = if (hasNewUpdate) newUpdate?.tagName else null,
-                                    hasUpdate = hasNewUpdate
-                                )
+                                VersionBadge(currentVersion = versionName ?: stringResource(R.string.unknown))
                             }
 
                             Space(32.dp)
@@ -233,28 +200,6 @@ fun AppInfoDialog(
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                if (hasNewUpdate && newUpdate != null) {
-                                    val downloadUrl =
-                                        newUpdate.assets.firstOrNull()?.browserDownloadUrl
-                                    if (downloadUrl != null) {
-                                        AnimatedVisibility(
-                                            visible = animateContent,
-                                            enter = fadeIn(animationSpec = tween(delayMillis = 300))
-                                        ) {
-                                            UpdateCard(
-                                                onClick = {
-                                                    context.startActivity(
-                                                        Intent(
-                                                            Intent.ACTION_VIEW,
-                                                            downloadUrl.toUri()
-                                                        )
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
-
                                 AnimatedVisibility(
                                     visible = animateContent,
                                     enter = fadeIn(animationSpec = tween(delayMillis = 400))
@@ -299,33 +244,12 @@ fun AppInfoDialog(
 }
 
 @Composable
-private fun VersionBadge(
-    currentVersion: String,
-    newVersion: String?,
-    hasUpdate: Boolean
-) {
-    val backgroundColor by animateColorAsState(
-        targetValue = if (hasUpdate) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.secondaryContainer
-        },
-        animationSpec = tween(500),
-        label = "version_bg_color"
-    )
-
-    val scale by animateFloatAsState(
-        targetValue = if (hasUpdate) 1.05f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessLow),
-        label = "version_scale"
-    )
-
+private fun VersionBadge(currentVersion: String) {
     Row(
         modifier = Modifier
             .padding(top = 12.dp)
-            .scale(scale)
             .background(
-                color = backgroundColor,
+                color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(20.dp)
             )
             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -335,100 +259,9 @@ private fun VersionBadge(
         Text(
             text = "v$currentVersion",
             style = MaterialTheme.typography.labelLarge,
-            color = if (hasUpdate) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            },
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
             fontWeight = FontWeight.Medium
         )
-
-        if (hasUpdate && newVersion != null) {
-            Icon(
-                imageVector = PrismIcons.Upgrade,
-                contentDescription = null,
-                modifier = Modifier
-                    .padding(horizontal = 8.dp)
-                    .size(16.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
-            )
-
-            Text(
-                text = newVersion,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    }
-}
-
-@Composable
-private fun UpdateCard(
-    onClick: () -> Unit
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(),
-                onClick = onClick
-            ),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = 2.dp,
-            pressedElevation = 0.dp
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.Start,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primary,
-                        shape = RoundedCornerShape(12.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = PrismIcons.Upgrade,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-
-            Spacer(modifier = Modifier.width(16.dp))
-
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-                Text(
-                    text = stringResource(R.string.title_upgrade),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-
-                Space(4.dp)
-
-                Text(
-                    text = stringResource(R.string.download_new_update),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                )
-            }
-        }
     }
 }
 

@@ -3,15 +3,20 @@ package com.raival.compose.file.explorer.screen.main.tab.files.zip
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
+import com.raival.compose.file.explorer.common.ArchiveEntryMetadata
+import com.raival.compose.file.explorer.common.ArchiveSafetyLimits
 import com.raival.compose.file.explorer.common.emptyString
+import com.raival.compose.file.explorer.common.isFileContained
+import com.raival.compose.file.explorer.common.isSymbolicLink
+import com.raival.compose.file.explorer.common.lexists
+import com.raival.compose.file.explorer.common.normalizeArchiveEntryPath
+import com.raival.compose.file.explorer.common.readArchiveEntryMetadata
+import com.raival.compose.file.explorer.common.resolveContained
 import com.raival.compose.file.explorer.common.toUuid
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ZipFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.zip.model.ZipNode
 import java.io.File
-import java.util.Enumeration
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
 
 class ZipTree(
     val source: LocalFileHolder,
@@ -19,13 +24,18 @@ class ZipTree(
     var timeStamp = source.lastModified
     val cleanOnExitDir = LocalFileHolder(
         file = File(globalClass.cleanOnExitDir.file, source.uniquePath.toUuid().toString()).apply {
+            // The preview folder must be a real directory we control. If a
+            // symlink was planted at this predictable path, remove the link
+            // itself instead of extracting through it.
+            if (isSymbolicLink(this)) {
+                delete()
+            }
             if (!exists()) {
                 mkdirs()
             }
         }
     )
     val extractedFiles = hashMapOf<String, LocalFileHolder>()
-    private val zipEntries = hashMapOf<String, ZipEntry>()
     private val nodes = hashMapOf<String, ZipNode>()
 
     private val root = ZipNode(
@@ -41,23 +51,55 @@ class ZipTree(
         private set
 
     fun getRelatedNode(extractedFile: LocalFileHolder): ZipNode? {
-        if (!extractedFile.uniquePath.startsWith(cleanOnExitDir.uniquePath)) return null
-        return findNodeByPath(
-            extractedFile.uniquePath.removePrefix(cleanOnExitDir.uniquePath)
-                .removePrefix(File.separator)
-        )
+        // Canonical, segment-aware containment: a sibling folder whose name
+        // merely starts with the preview folder's name must not match, and a
+        // symlinked preview file must not map back into the archive.
+        if (isSymbolicLink(extractedFile.file)) return null
+        if (!isFileContained(cleanOnExitDir.file, extractedFile.file)) return null
+        val basePath = cleanOnExitDir.file.canonicalPath
+        val filePath = extractedFile.file.canonicalPath
+        if (filePath == basePath) return null
+        val relativePath = filePath.removePrefix(basePath + File.separator)
+            .replace(File.separatorChar, '/')
+        val normalized = runCatching { normalizeArchiveEntryPath(relativePath) }
+            .getOrNull() ?: return null
+        return findNodeByPath(normalized)
     }
 
-    fun createExtractionDestinationDirFor(node: ZipNode) =
-        if (node.parentPath.isEmpty()) cleanOnExitDir.file else File(
-            cleanOnExitDir.file,
-            node.parentPath
-        )
+    /**
+     * Folder a preview extraction of [node] would be written into. Always
+     * inside [cleanOnExitDir]; throws if the node path would escape it.
+     */
+    fun createExtractionDestinationDirFor(node: ZipNode): File {
+        return if (node.parentPath.isEmpty()) {
+            cleanOnExitDir.file
+        } else {
+            resolveContained(
+                cleanOnExitDir.file,
+                node.parentPath,
+                treatBackslashAsSeparator = true
+            )
+        }
+    }
 
+    /**
+     * The already-extracted preview file for [node], or null if there is
+     * none. A planted symlink, a directory, or a stale file whose size no
+     * longer matches the archive entry is not handed out for opening.
+     */
     fun getExtractionDestinationFile(node: ZipNode): LocalFileHolder? {
-        val file = File(createExtractionDestinationDirFor(node), node.name)
+        val file = runCatching {
+            resolveContained(
+                cleanOnExitDir.file,
+                node.path,
+                treatBackslashAsSeparator = true
+            )
+        }.getOrNull() ?: return null
 
-        if (!file.exists()) return null
+        if (isSymbolicLink(file) || !file.isFile) return null
+        if (!node.isDirectory && node.size >= 0 && file.length() != node.size) {
+            return null
+        }
 
         return LocalFileHolder(file)
     }
@@ -79,70 +121,122 @@ class ZipTree(
 
     private fun build() {
         isReady = false
-        zipEntries.clear()
+        nodes.clear()
+        nodes[emptyString] = root.apply { children.clear() }
 
-        try {
-            val zipFile = ZipFile(source.file)
-            val enum: Enumeration<*> = zipFile.entries()
-            while (enum.hasMoreElements()) {
-                val entry = enum.nextElement() as ZipEntry
-                zipEntries.put(entry.name, entry)
-            }
+        val entries = try {
+            readArchiveEntryMetadata(source.file)
         } catch (e: Exception) {
             logger.logError(e)
             globalClass.showMsg(R.string.invalid_zip)
+            isReady = true
+            return
         }
 
-        buildTree()
+        if (entries.size > ArchiveSafetyLimits.MAX_ENTRIES) {
+            // Refuse to build a tree for an archive with an unreasonable
+            // entry count instead of exhausting memory.
+            logger.logError(
+                IllegalStateException(
+                    "Archive has too many entries (${entries.size}, " +
+                        "limit ${ArchiveSafetyLimits.MAX_ENTRIES}): ${source.uniquePath}"
+                )
+            )
+            globalClass.showMsg(R.string.invalid_zip)
+            isReady = true
+            return
+        }
 
+        buildTree(entries)
         isReady = true
     }
 
-    private fun buildTree() {
-        nodes.clear()
-        nodes.put(emptyString, root.apply { children.clear() })
+    private fun buildTree(entries: List<ArchiveEntryMetadata>) {
+        val seenPaths = HashSet<String>()
+        val filePaths = HashSet<String>()
+        var skippedEntries = 0
 
-        zipEntries.forEach { entry ->
-            val path = entry.key
+        for (entry in entries) {
+            // Unsafe names (absolute paths, "..", backslash traversal) and
+            // symbolic-link entries never become nodes, so they can never be
+            // opened, extracted or copied out of the archive.
+            val normalizedPath = runCatching {
+                normalizeArchiveEntryPath(entry.name)
+            }.getOrNull()
+            if (normalizedPath == null || entry.isSymlink) {
+                skippedEntries++
+                continue
+            }
+            if (!seenPaths.add(normalizedPath)) {
+                // Duplicate entry names are ambiguous (which copy would be
+                // extracted?); keep the first and ignore the rest.
+                skippedEntries++
+                continue
+            }
+            // An entry below a file entry ("a" is a file, "a/b" exists) or a
+            // file entry where a folder already has children cannot be
+            // represented or extracted safely.
+            val segments = normalizedPath.split('/')
+            val hasFileAncestor = (1 until segments.size).any { length ->
+                segments.subList(0, length).joinToString("/") in filePaths
+            }
+            val existingNode = nodes[normalizedPath]
+            if (hasFileAncestor ||
+                (!entry.isDirectory && existingNode != null && existingNode.children.isNotEmpty())
+            ) {
+                skippedEntries++
+                continue
+            }
+            if (!entry.isDirectory) {
+                filePaths.add(normalizedPath)
+            }
 
-            val parts = path.split(File.separator)
             var currentNode = root
             var currentPath = root.path
-
-            for ((i, part) in parts.withIndex()) {
-                if (part.isNotEmpty()) {
-                    val childNode = currentNode.children.find { it.name == part }
-
-                    currentPath = if (currentPath.isEmpty()) part else "$currentPath/$part"
-
-                    if (childNode == null) {
-                        val newNode = ZipNode(
-                            name = part,
-                            path = currentPath,
-                            isDirectory = if (i < parts.lastIndex) true else entry.value.isDirectory,
-                            lastModified = entry.value.lastModifiedTime?.toMillis() ?: 0,
-                            lastAccessed = entry.value.lastAccessTime?.toMillis() ?: 0,
-                            size = entry.value.size
-                        )
-                        currentNode.children.add(newNode)
-                        currentNode = newNode
-
-                        nodes.put(currentPath, newNode)
-                    } else {
-                        currentNode = childNode
-                    }
+            for ((index, segment) in segments.withIndex()) {
+                val isLastSegment = index == segments.lastIndex
+                currentPath = if (currentPath.isEmpty()) segment else "$currentPath/$segment"
+                val childNode = currentNode.children.find { it.name == segment }
+                if (childNode == null) {
+                    val newNode = ZipNode(
+                        name = segment,
+                        path = currentPath,
+                        isDirectory = if (isLastSegment) entry.isDirectory else true,
+                        lastModified = if (isLastSegment) entry.lastModified else 0,
+                        lastAccessed = 0,
+                        size = if (isLastSegment && !entry.isDirectory) {
+                            entry.uncompressedSize.coerceAtLeast(0)
+                        } else {
+                            0
+                        },
+                        compressedSize = if (isLastSegment) {
+                            entry.compressedSize.coerceAtLeast(0)
+                        } else {
+                            0
+                        }
+                    )
+                    currentNode.children.add(newNode)
+                    nodes[currentPath] = newNode
+                    currentNode = newNode
+                } else {
+                    currentNode = childNode
                 }
             }
         }
 
-        zipEntries.clear()
+        if (skippedEntries > 0) {
+            logger.logWarning(
+                "Skipped $skippedEntries unsafe, duplicate or symbolic-link " +
+                    "entries in archive: ${source.uniquePath}"
+            )
+        }
     }
 
     fun checkExtractedFiles(): ArrayList<LocalFileHolder> {
         val result = arrayListOf<LocalFileHolder>()
         extractedFiles.forEach { item ->
             val file = item.value
-            if (file.hasSourceChanged()) {
+            if (file.hasSourceChanged() && lexists(file.file) && !isSymbolicLink(file.file)) {
                 result.add(file)
             }
         }
@@ -150,6 +244,10 @@ class ZipTree(
     }
 
     fun addExtractedFile(node: ZipNode, file: LocalFileHolder) {
+        // Only track preview files that really live inside the preview
+        // folder; anything else must not be written back into the archive.
+        if (isSymbolicLink(file.file)) return
+        if (!isFileContained(cleanOnExitDir.file, file.file)) return
         extractedFiles[node.path] = file
     }
 }

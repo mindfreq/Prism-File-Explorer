@@ -52,7 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.accompanist.systemuicontroller.rememberSystemUiController
+import com.raival.compose.file.explorer.common.ui.StatusBarColorEffect
 import com.google.gson.Gson
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
@@ -96,11 +96,7 @@ fun HomeLayoutSettingsScreen(
     ) {
         val scope = rememberCoroutineScope()
         val color = MaterialTheme.colorScheme.surfaceContainerHigh
-        val systemUiController = rememberSystemUiController()
-        DisposableEffect(systemUiController, useDarkIcons) {
-            systemUiController.setStatusBarColor(color = color, darkIcons = useDarkIcons)
-            onDispose {}
-        }
+        StatusBarColorEffect(color = color, darkIcons = useDarkIcons)
 
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) {

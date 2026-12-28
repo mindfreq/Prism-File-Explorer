@@ -71,7 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.accompanist.systemuicontroller.rememberSystemUiController
+import com.raival.compose.file.explorer.common.ui.StatusBarColorEffect
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.block
@@ -108,11 +108,7 @@ fun SearchDialog(
         ) {
             // Status bar color fix
             val color = MaterialTheme.colorScheme.surfaceContainerHigh
-            val systemUiController = rememberSystemUiController()
-            DisposableEffect(systemUiController, useDarkIcons) {
-                systemUiController.setStatusBarColor(color = color, darkIcons = useDarkIcons)
-                onDispose {}
-            }
+            StatusBarColorEffect(color = color, darkIcons = useDarkIcons)
 
             Column(
                 modifier = Modifier

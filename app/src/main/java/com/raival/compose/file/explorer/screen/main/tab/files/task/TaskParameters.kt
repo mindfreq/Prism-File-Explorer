@@ -21,6 +21,3 @@ data class RenameTaskParameters(
     val useRegex: Boolean
 ) : TaskParameters
 
-data class ApksMergeTaskParameters(
-    val autoSign: Boolean
-) : TaskParameters

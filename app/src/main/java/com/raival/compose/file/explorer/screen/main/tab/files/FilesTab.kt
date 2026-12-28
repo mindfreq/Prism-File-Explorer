@@ -37,7 +37,6 @@ import com.raival.compose.file.explorer.screen.main.tab.files.provider.StoragePr
 import com.raival.compose.file.explorer.screen.main.tab.files.state.BottomOptionsBarState
 import com.raival.compose.file.explorer.screen.main.tab.files.state.DialogsState
 import com.raival.compose.file.explorer.screen.main.tab.files.task.CompressTask
-import com.reandroid.archive.ZipAlign
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -447,7 +446,10 @@ class FilesTab(
                 // Check if the source any of the files that have been extracted has changed
                 val zipTree = (activeFolder as ZipFileHolder).zipTree
                 val changedFiles = zipTree.checkExtractedFiles()
-                if (changedFiles.isNotEmpty()) {
+                if (changedFiles.isNotEmpty() && zipTree.source.extension == apkFileType) {
+                    globalClass.showMsg(globalClass.getString(R.string.apk_read_only))
+                    changedFiles.forEach { it.resetCachedTimestamp() }
+                } else if (changedFiles.isNotEmpty()) {
                     isLoading = true
                     ZipFile(zipTree.source.file).use { zipFile ->
                         changedFiles.forEach { changedFile ->
@@ -461,13 +463,6 @@ class FilesTab(
                                 )
                             }
                             changedFile.resetCachedTimestamp()
-                        }
-                    }
-                    if (zipTree.source.extension == apkFileType) {
-                        try {
-                            ZipAlign.alignApk(zipTree.source.file)
-                        } catch (e: Exception) {
-                            logger.logError(e)
                         }
                     }
                     isLoading = false

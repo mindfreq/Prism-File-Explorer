@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.core.content.FileProvider
 import com.anggrayudi.storage.file.getBasePath
 import com.anggrayudi.storage.file.mimeType
@@ -119,9 +120,14 @@ class LocalFileHolder(val file: File) : ContentHolder() {
             return
         }
 
+        val uri = createUriOrNull()
+        if (uri == null) {
+            globalClass.showMsg(R.string.failed_to_open_this_file)
+            return
+        }
         Intent(Intent.ACTION_VIEW).let { newIntent ->
             newIntent.setDataAndType(
-                createUri(),
+                uri,
                 customMimeType ?: if (anonymous) anyFileType else file.mimeType
             )
 
@@ -201,9 +207,10 @@ class LocalFileHolder(val file: File) : ContentHolder() {
 
     fun getAppsHandlingFile(mimeType: String = emptyString): List<OpenWithActivityHolder> {
         val packageManager: PackageManager = globalClass.packageManager
+        val uri = createUriOrNull() ?: return emptyList()
 
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(createUri(), mimeType.ifEmpty { this@LocalFileHolder.mimeType })
+            setDataAndType(uri, mimeType.ifEmpty { this@LocalFileHolder.mimeType })
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
         }
@@ -214,11 +221,17 @@ class LocalFileHolder(val file: File) : ContentHolder() {
             intent,
             PackageManager.MATCH_ALL
         ).onEach {
-            globalClass.grantUriPermission(
-                it.activityInfo.packageName,
-                createUri(),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
+            try {
+                globalClass.grantUriPermission(
+                    it.activityInfo.packageName,
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (e: SecurityException) {
+                // Some packages reject grants; listing them must not crash.
+                globalClass.logger.logError(e)
+            }
             appsList.add(
                 OpenWithActivityHolder(
                     label = it.activityInfo.loadLabel(packageManager).toString(),
@@ -233,7 +246,16 @@ class LocalFileHolder(val file: File) : ContentHolder() {
     }
 
     fun openFileWithPackage(context: Context, packageName: String, className: String) {
-        val uri = createUri()
+        // Our own viewers also accept file:// URIs, so fall back to one if
+        // FileProvider cannot map the path; other apps must only ever get a
+        // granted content:// URI.
+        val uri = createUriOrNull()
+            ?: if (packageName == context.packageName) {
+                Uri.fromFile(file)
+            } else {
+                globalClass.showMsg(R.string.failed_to_open_this_file)
+                return
+            }
 
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mimeType)
@@ -325,11 +347,17 @@ class LocalFileHolder(val file: File) : ContentHolder() {
         return false
     }
 
-    private fun createUri() = FileProvider.getUriForFile(
-        globalClass,
-        "com.raival.compose.file.explorer.provider",
-        file
-    )
+    private fun createUriOrNull(): Uri? = try {
+        FileProvider.getUriForFile(
+            globalClass,
+            "com.raival.compose.file.explorer.provider",
+            file
+        )
+    } catch (e: IllegalArgumentException) {
+        // Path outside every configured provider root.
+        globalClass.logger.logError(e)
+        null
+    }
 
     fun hasParent(parent: LocalFileHolder): Boolean =
         file.absolutePath.hasParent(parent.file.absolutePath)

@@ -3,21 +3,26 @@ package com.raival.compose.file.explorer.screen.main.tab.files.task
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
+import com.raival.compose.file.explorer.common.MediaStoreRefresh
 import com.raival.compose.file.explorer.common.emptyString
+import com.raival.compose.file.explorer.common.isArchivePathContained
+import com.raival.compose.file.explorer.common.joinArchivePath
+import com.raival.compose.file.explorer.common.lexists
+import com.raival.compose.file.explorer.common.normalizeArchiveEntryPath
+import com.raival.compose.file.explorer.common.renameFileNoOverwrite
+import com.raival.compose.file.explorer.common.rewriteZipAtomically
 import com.raival.compose.file.explorer.common.toFormattedDate
+import com.raival.compose.file.explorer.common.validateArchiveFile
+import com.raival.compose.file.explorer.common.validateSingleFileName
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ZipFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.apkFileType
-import com.reandroid.archive.ZipAlign
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
+import java.util.concurrent.CancellationException
 
 class RenameTask(val sourceContent: List<ContentHolder>) : Task() {
     private var parameters: RenameTaskParameters? = null
@@ -107,6 +112,11 @@ class RenameTask(val sourceContent: List<ContentHolder>) : Task() {
             return
         }
 
+        if (sourceContent.any { it is ZipFileHolder && it.zipTree.source.extension == apkFileType }) {
+            markAsFailed(globalClass.getString(R.string.apk_read_only))
+            return
+        }
+
         progressMonitor.apply {
             processName = globalClass.resources.getString(R.string.preparing)
             progress = 0.05f
@@ -138,35 +148,20 @@ class RenameTask(val sourceContent: List<ContentHolder>) : Task() {
         val sampleContent = sourceContent.first()
         when (sampleContent) {
             is ZipFileHolder -> handleZipFileRenaming()
-            is LocalFileHolder -> handleLocalFileRenaming()
+            is LocalFileHolder -> try {
+                handleLocalFileRenaming()
+            } catch (e: Exception) {
+                logger.logError(e)
+                markAsFailed(
+                    globalClass.resources.getString(
+                        R.string.task_summary_failed,
+                        e.message ?: emptyString
+                    )
+                )
+            }
             else -> {
                 markAsFailed(globalClass.getString(R.string.unsupported_source_type))
                 return
-            }
-        }
-
-        // Handle APK alignment if needed
-        if (progressMonitor.status == TaskStatus.RUNNING && sampleContent is ZipFileHolder) {
-            if (sampleContent.zipTree.source.extension == apkFileType) {
-                // Check abortion before alignment
-                if (aborted) {
-                    markAsAborted()
-                    return
-                }
-
-                progressMonitor.apply {
-                    processName = globalClass.resources.getString(R.string.aligning_apk)
-                    progress = 0.95f
-                    contentName = emptyString
-                }
-
-                try {
-                    ZipAlign.alignApk(sampleContent.zipTree.source.file)
-                } catch (e: Exception) {
-                    logger.logError(e)
-                    // Don't fail the entire task for alignment issues
-                    logger.logWarning("APK alignment failed: ${e.message}")
-                }
             }
         }
 
@@ -181,201 +176,57 @@ class RenameTask(val sourceContent: List<ContentHolder>) : Task() {
     }
 
     private suspend fun handleLocalFileRenaming() {
-        pendingContent.forEachIndexed { index, itemToRename ->
-            if (aborted) {
-                markAsAborted()
-                return
+        // Validate the whole batch before renaming anything: every new name
+        // must be a single segment inside the same folder, destinations must
+        // be distinct, and no destination may already exist. A rename never
+        // overwrites another file.
+        val planned = pendingContent
+            .filter { it.status == TaskContentStatus.PENDING }
+            .map { item ->
+                val localFile = item.source as LocalFileHolder
+                val newFile = File(item.newPath)
+                val parent = localFile.file.absoluteFile.parentFile
+                require(parent != null && newFile.absoluteFile.parentFile?.canonicalPath ==
+                        parent.canonicalPath) {
+                    "Renamed file would leave its folder: ${item.newPath}"
+                }
+                validateSingleFileName(newFile.name)
+                item to newFile
             }
+        val destinationPaths = planned.map { it.second.absolutePath }
+        require(destinationPaths.size == destinationPaths.toSet().size) {
+            "Multiple files would be renamed to the same name"
+        }
+        for ((item, newFile) in planned) {
+            val sourceFile = (item.source as LocalFileHolder).file
+            if (lexists(newFile) && sourceFile.canonicalPath != newFile.canonicalPath) {
+                throw IllegalStateException(
+                    "A file with the new name already exists: ${newFile.name}"
+                )
+            }
+        }
 
-            if (itemToRename.status == TaskContentStatus.PENDING) {
-                val progressPercent = 0.1f + (0.8f * (index.toFloat() / pendingContent.size))
+        val changedPaths = mutableListOf<String>()
+        try {
+            planned.forEachIndexed { index, (itemToRename, newFile) ->
+                if (aborted) {
+                    markAsAborted()
+                    return
+                }
 
+                val progressPercent = 0.1f + (0.8f * (index.toFloat() / planned.size))
                 progressMonitor.apply {
                     contentName = itemToRename.source.displayName
-                    remainingContent = pendingContent.size - (index + 1)
+                    remainingContent = planned.size - (index + 1)
                     progress = progressPercent
                 }
 
-                try {
-                    val localFile = itemToRename.source as LocalFileHolder
-                    val newFile = File(itemToRename.newPath)
-
-                    if (localFile.file.renameTo(newFile)) {
-                        itemToRename.status = TaskContentStatus.SUCCESS
-                    } else {
-                        throw Exception(globalClass.getString(R.string.failed_to_rename_file))
-                    }
-                } catch (e: Exception) {
-                    logger.logError(e)
-                    markAsFailed(
-                        globalClass.resources.getString(
-                            R.string.task_summary_failed,
-                            e.message ?: emptyString
-                        )
-                    )
-                    return
-                }
+                val localFile = itemToRename.source as LocalFileHolder
+                renameFileNoOverwrite(localFile.file, newFile)
+                itemToRename.status = TaskContentStatus.SUCCESS
+                changedPaths.add(localFile.file.absolutePath)
+                changedPaths.add(newFile.absolutePath)
             }
-        }
-    }
-
-    private suspend fun handleZipFileRenaming() {
-        val zipFileHolder = sourceContent.first() as ZipFileHolder
-        val sourceZipFile = zipFileHolder.zipTree.source.file
-        var tempFile: File? = null
-
-        try {
-            // Check abortion before processing
-            if (aborted) {
-                markAsAborted()
-                return
-            }
-
-            progressMonitor.apply {
-                progress = 0.15f
-            }
-
-            // Create temp file for safe operations
-            tempFile = File(sourceZipFile.parent, "${sourceZipFile.nameWithoutExtension}_temp.zip")
-
-            // Create a map of old paths to new paths for all items to rename
-            val renameMap = mutableMapOf<String, String>()
-            val foldersToRename = mutableSetOf<String>()
-
-            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
-                val zipHolder = item.source as ZipFileHolder
-                val oldPath = zipHolder.uniquePath
-                val newPath = item.newPath
-
-                if (zipHolder.isFolder) {
-                    foldersToRename.add(oldPath)
-                }
-
-                renameMap[oldPath] = newPath
-            }
-
-            progressMonitor.apply {
-                progress = 0.2f
-            }
-
-            // Open the source zip file for reading
-            ZipFile(sourceZipFile).use { sourceZip ->
-                // Create a new zip file
-                ZipOutputStream(FileOutputStream(tempFile)).use { zipOut ->
-                    val entries = sourceZip.entries().toList()
-                    var processedCount = 0
-
-                    entries.forEach { entry ->
-                        if (aborted) {
-                            markAsAborted()
-                            return
-                        }
-
-                        val entryName = entry.name.removeSuffix("/")
-                        var newEntryName = entryName
-                        var wasRenamed = false
-
-                        // Check direct rename
-                        if (renameMap.containsKey(entryName)) {
-                            newEntryName = renameMap[entryName]!!
-                            wasRenamed = true
-                        } else {
-                            // Check if this entry is inside a folder being renamed
-                            for (folderPath in foldersToRename) {
-                                if (entryName.startsWith("$folderPath/")) {
-                                    val relativePath = entryName.substring(folderPath.length + 1)
-                                    newEntryName = "${renameMap[folderPath]}/$relativePath"
-                                    wasRenamed = true
-                                    break
-                                }
-                            }
-                        }
-
-                        // Restore trailing slash for directories
-                        if (entry.isDirectory) {
-                            newEntryName += "/"
-                        }
-
-                        // Create new entry with the new name
-                        val newEntry = ZipEntry(newEntryName).apply {
-                            time = entry.time
-                            if (!entry.isDirectory) {
-                                method = entry.method
-                                if (entry.method == ZipEntry.STORED) {
-                                    size = entry.size
-                                    crc = entry.crc
-                                }
-                            }
-                        }
-
-                        zipOut.putNextEntry(newEntry)
-
-                        // Copy entry data if it's not a directory
-                        if (!entry.isDirectory) {
-                            sourceZip.getInputStream(entry).use { inputStream ->
-                                inputStream.copyTo(zipOut)
-                            }
-                        }
-
-                        zipOut.closeEntry()
-
-                        // Mark corresponding pending items as successful
-                        if (wasRenamed) {
-                            pendingContent.find {
-                                (it.source as ZipFileHolder).uniquePath == entryName
-                            }?.status = TaskContentStatus.SUCCESS
-                        }
-
-                        processedCount++
-                        val progressPercent =
-                            0.2f + (0.7f * (processedCount.toFloat() / entries.size))
-
-                        progressMonitor.apply {
-                            contentName = if (wasRenamed) newEntryName else entry.name
-                            progress = progressPercent
-                        }
-                    }
-                }
-            }
-
-            // Check abortion before finalizing
-            if (aborted) {
-                markAsAborted()
-                return
-            }
-
-            progressMonitor.apply {
-                progress = 0.9f
-                processName = globalClass.getString(R.string.finalizing)
-            }
-
-            // Replace the original file with the new one
-            if (!sourceZipFile.delete()) {
-                throw Exception(globalClass.getString(R.string.failed_to_delete_original_zip_file))
-            }
-
-            if (!tempFile.renameTo(sourceZipFile)) {
-                throw Exception(globalClass.getString(R.string.failed_to_replace_original_zip_file))
-            }
-
-            tempFile = null // Successfully renamed, don't delete in finally
-
-            // Mark any remaining pending items as successful (for folders without zip entries)
-            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
-                val zipHolder = item.source as ZipFileHolder
-                if (zipHolder.isFolder) {
-                    // Check if this folder has any children that were successfully renamed
-                    val hasRenamedChildren = pendingContent.any { other ->
-                        other.status == TaskContentStatus.SUCCESS &&
-                                (other.source as ZipFileHolder).uniquePath.startsWith("${zipHolder.uniquePath}/")
-                    }
-
-                    if (hasRenamedChildren) {
-                        item.status = TaskContentStatus.SUCCESS
-                    }
-                }
-            }
-
         } catch (e: Exception) {
             logger.logError(e)
             markAsFailed(
@@ -385,8 +236,127 @@ class RenameTask(val sourceContent: List<ContentHolder>) : Task() {
                 )
             )
         } finally {
-            // Clean up temp file if it still exists
-            tempFile?.delete()
+            MediaStoreRefresh.refresh(globalClass, changedPaths)
+        }
+    }
+
+    private suspend fun handleZipFileRenaming() {
+        val zipFileHolder = sourceContent.first() as ZipFileHolder
+        val sourceZipFile = zipFileHolder.zipTree.source.file
+
+        try {
+            if (aborted) {
+                markAsAborted()
+                return
+            }
+
+            progressMonitor.apply {
+                progress = 0.15f
+            }
+
+            // Map of normalized old entry path -> normalized new entry path.
+            // The new name must be a single segment in the same archive
+            // folder, so a rename can never move an entry elsewhere in (or
+            // out of) the archive.
+            val renameMap = mutableMapOf<String, String>()
+            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
+                val zipHolder = item.source as ZipFileHolder
+                val oldPath = normalizeArchiveEntryPath(zipHolder.uniquePath)
+                // The computed new path must stay in the same archive folder;
+                // a name containing separators is rejected, not truncated.
+                val requestedParent = item.newPath.trimEnd('/')
+                    .substringBeforeLast('/', emptyString)
+                require(requestedParent == oldPath.substringBeforeLast('/', emptyString)) {
+                    "Renamed entry would leave its folder: ${item.newPath}"
+                }
+                val newName = validateSingleFileName(
+                    item.newPath.trimEnd('/').substringAfterLast('/')
+                )
+                val parentPath = oldPath.substringBeforeLast('/', emptyString)
+                val newPath = joinArchivePath(parentPath, newName)
+                require(newPath !in renameMap.values) {
+                    "Multiple entries would be renamed to the same name: $newPath"
+                }
+                renameMap[oldPath] = newPath
+            }
+
+            // Validate the whole archive first (unsafe names, duplicates,
+            // symlink entries, size/ratio limits) and refuse to rename onto
+            // an entry that already exists and is not itself being renamed.
+            val entries = validateArchiveFile(sourceZipFile)
+            val existingPaths = entries
+                .map { normalizeArchiveEntryPath(it.name) }
+                .toSet()
+            for ((oldPath, newPath) in renameMap) {
+                if (newPath != oldPath && newPath in existingPaths &&
+                    newPath !in renameMap.keys
+                ) {
+                    throw IllegalStateException(
+                        "An entry with the new name already exists in the archive: $newPath"
+                    )
+                }
+                // Renaming a folder onto/into itself or a descendant would
+                // corrupt the tree structure.
+                if (newPath != oldPath && isArchivePathContained(oldPath, newPath)) {
+                    throw IllegalStateException(
+                        "Cannot rename a folder into itself: $oldPath"
+                    )
+                }
+            }
+            val symlinkEntries = entries.filter { it.isSymlink }
+                .map { normalizeArchiveEntryPath(it.name) }
+                .toSet()
+
+            progressMonitor.apply {
+                progress = 0.2f
+            }
+
+            // Rewrite into a temporary sibling and replace the original by
+            // rename only after the new archive is complete. Duplicate
+            // results are rejected by the rewrite itself. Aborting or
+            // failing leaves the original byte-for-byte intact.
+            rewriteZipAtomically(
+                archive = sourceZipFile,
+                symlinkEntryNames = symlinkEntries,
+                shouldAbort = { aborted },
+                onEntryProcessed = { processed, total, entryName ->
+                    progressMonitor.apply {
+                        contentName = entryName
+                        progress = 0.2f + (0.7f * (processed.toFloat() / total))
+                    }
+                }
+            ) { entryName, _ ->
+                renameMap[entryName] ?: run {
+                    // Entry inside a renamed folder: rewrite its prefix
+                    // segment by segment (never a plain string prefix, so
+                    // renaming "a" cannot affect "a2/file").
+                    val folderPath = renameMap.keys
+                        .filter { entryName.startsWith("$it/") }
+                        .maxByOrNull { it.length }
+                    if (folderPath == null) {
+                        entryName
+                    } else {
+                        renameMap.getValue(folderPath) +
+                            entryName.removePrefix(folderPath)
+                    }
+                }
+            }
+
+            MediaStoreRefresh.refresh(globalClass, sourceZipFile)
+
+            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
+                item.status = TaskContentStatus.SUCCESS
+            }
+        } catch (_: CancellationException) {
+            markAsAborted()
+        } catch (e: Exception) {
+            logger.logError(e)
+            markAsFailed(
+                globalClass.resources.getString(
+                    R.string.task_summary_failed,
+                    e.message ?: emptyString
+                )
+            )
         }
     }
 

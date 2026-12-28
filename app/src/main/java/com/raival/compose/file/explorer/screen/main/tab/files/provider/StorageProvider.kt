@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.os.storage.StorageManager
@@ -27,6 +28,34 @@ import com.raival.compose.file.explorer.screen.main.tab.home.holder.RecentFile
 import java.io.File
 
 object StorageProvider {
+
+    /**
+     * MediaStore rows go stale: files renamed/deleted outside the provider
+     * (including by this app's own rename task, which does not notify
+     * MediaStore) keep rows pointing at paths that no longer exist, and
+     * trashed/pending rows are returned too. Every query below therefore
+     * excludes trashed/pending rows in SQL and verifies the path still is a
+     * file before surfacing it, deduplicating repeated rows for one path.
+     */
+    private fun notTrashedOrPendingClause(): String =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0" +
+                " AND ${MediaStore.MediaColumns.IS_PENDING} = 0"
+        } else {
+            ""
+        }
+
+    private fun addIfCurrentFile(
+        files: ArrayList<LocalFileHolder>,
+        seenPaths: MutableSet<String>,
+        path: String?
+    ) {
+        if (path.isNullOrEmpty() || !seenPaths.add(path)) return
+        val file = File(path)
+        if (file.isFile) {
+            files.add(LocalFileHolder(file))
+        }
+    }
     suspend fun getStorageDevices(context: Context): List<StorageDevice> {
         val storageDevices = mutableListOf<StorageDevice>()
 
@@ -212,8 +241,9 @@ object StorageProvider {
 
         // Build the selection clause to match any of the provided MIME types.
         // Creates a clause like: "MIME_TYPE = ? OR MIME_TYPE = ? OR ..."
-        val selection =
-            mimeTypes.joinToString(" OR ") { "${MediaStore.Files.FileColumns.MIME_TYPE} = ?" }
+        val selection = "(" +
+            mimeTypes.joinToString(" OR ") { "${MediaStore.Files.FileColumns.MIME_TYPE} = ?" } +
+            ")" + notTrashedOrPendingClause()
         val selectionArgs = mimeTypes
 
         // EFFICIENT SORTING: Build the SQL ORDER BY clause to handle sorting and reversal.
@@ -232,14 +262,12 @@ object StorageProvider {
             sortOrder
         )
 
+        val seenPaths = mutableSetOf<String>()
         cursor?.use {
             val pathColumn = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
 
             while (it.moveToNext()) {
-                val path = it.getString(pathColumn)
-                if (!path.isNullOrEmpty()) {
-                    files.add(LocalFileHolder(File(path)))
-                }
+                addIfCurrentFile(files, seenPaths, it.getString(pathColumn))
             }
         }
 
@@ -300,7 +328,8 @@ object StorageProvider {
         )
 
         // Filter the results to only the media type we want (images, video, etc.).
-        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?"
+        val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ?" +
+            notTrashedOrPendingClause()
         val selectionArgs = arrayOf(mediaType.toString())
 
         val sortOrder = when (sortingPrefs?.sortMethod) {
@@ -331,14 +360,12 @@ object StorageProvider {
             sortOrder
         )
 
+        val seenPaths = mutableSetOf<String>()
         cursor?.use {
             val pathColumn = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
 
             while (it.moveToNext()) {
-                val path = it.getString(pathColumn)
-                if (!path.isNullOrEmpty()) {
-                    files.add(LocalFileHolder(File(path)))
-                }
+                addIfCurrentFile(files, seenPaths, it.getString(pathColumn))
             }
         }
 
@@ -401,8 +428,11 @@ object StorageProvider {
         selectionArgsList.add(time.toString())
 
         // Exclude directories directly in the query.
-        // This avoids the expensive file.isFile check inside the loop.
         selectionClauses.add("${MediaStore.MediaColumns.MIME_TYPE} IS NOT NULL")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            selectionClauses.add("${MediaStore.MediaColumns.IS_TRASHED} = 0")
+            selectionClauses.add("${MediaStore.MediaColumns.IS_PENDING} = 0")
+        }
 
         // Handle hidden files
         if (!showHiddenFiles) {
@@ -426,11 +456,11 @@ object StorageProvider {
         val selection = selectionClauses.joinToString(" AND ")
         val selectionArgs = selectionArgsList.toTypedArray()
 
-        // Apply the limit directly to the query URI for Android Q (API 29) and above.
-        // This is the most efficient way to limit results.
-        val queryUri = uri.buildUpon().apply {
-            appendQueryParameter("limit", limit.toString())
-        }.build()
+        // No SQL limit: stale rows (renamed/deleted files) are filtered out
+        // below, and limiting in SQL first would under-fill the result with
+        // however many of the newest rows happened to be stale. The cursor
+        // is still only walked until [limit] current files are collected.
+        val queryUri = uri
 
         val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
 
@@ -448,12 +478,15 @@ object StorageProvider {
                 it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
             val columnName = it.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
 
+            val seenPaths = mutableSetOf<String>()
             while (it.moveToNext() && recentFiles.size < limit) {
                 val filePath = it.getString(columnIndexPath)
                 val name = it.getString(columnName)
                 val lastModified = it.getLong(columnLastModified)
 
-                if (filePath != null && name != null) {
+                if (filePath != null && name != null && seenPaths.add(filePath) &&
+                    File(filePath).isFile
+                ) {
                     recentFiles.add(
                         RecentFile(
                             name,

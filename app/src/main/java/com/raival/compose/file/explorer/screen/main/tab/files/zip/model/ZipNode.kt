@@ -1,8 +1,12 @@
 package com.raival.compose.file.explorer.screen.main.tab.files.zip.model
 
 import com.raival.compose.file.explorer.common.emptyString
-import java.io.File
 
+/**
+ * One node in an archive tree. [path] is always a normalized archive path
+ * using '/' separators with no leading slash and no ".." segments (unsafe
+ * entries never become nodes), or empty for the archive root.
+ */
 data class ZipNode(
     val name: String,
     val path: String,
@@ -10,6 +14,7 @@ data class ZipNode(
     val isDirectory: Boolean = true,
     val lastModified: Long = 0L,
     val lastAccessed: Long = 0L,
+    val compressedSize: Long = 0L,
     val children: MutableList<ZipNode> = mutableListOf()
 ) {
     val extension: String
@@ -32,15 +37,9 @@ data class ZipNode(
 
     val parentPath: String
         get() {
-            // First, remove any trailing slash if the entry is a directory.
-            // This ensures that for "folder/", we are working with "folder".
-            val path = this.path.removeSuffix(File.separator)
-
-            // Find the last occurrence of the path separator.
-            val lastSlashIndex = path.lastIndexOf(File.separatorChar)
-
-            // If no slash is found, the entry is in the root.
-            // Otherwise, the parent path is everything up to and including the slash.
+            // Archive paths always use '/' and never end with it (the root
+            // path is empty), so the parent is everything before the last '/'.
+            val lastSlashIndex = path.lastIndexOf('/')
             return if (lastSlashIndex == -1) {
                 emptyString
             } else {

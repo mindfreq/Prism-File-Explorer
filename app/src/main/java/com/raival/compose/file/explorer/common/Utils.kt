@@ -169,10 +169,10 @@ fun String.orIf(value: String, condition: (String) -> Boolean) =
     if (condition(this)) value else this
 
 fun String.isValidAsFileName() = !conditions {
-    contains(":") || contains(File.separator) || contains("*") || contains("?")
+    contains(":") || contains("/") || contains("\\") || contains("*") || contains("?")
             || contains("\"") || contains("<") || contains(">")
-            || contains("|")
-} && isNotBlank()
+            || contains("|") || contains("\u0000")
+} && isNotBlank() && this != "." && this != ".."
 
 fun String.copyToClipboard() {
     (globalClass.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
@@ -398,21 +398,26 @@ fun CodeEditor.moveSelectionBy(step: Int, controlledCursor: Int) {
 // FILE EXTENSIONS
 // =============================================================================
 
+/**
+ * Lists every regular file and empty directory under this file. Symbolic
+ * links are never followed: a link (even to a directory) is returned as a
+ * leaf item so callers can reject it explicitly instead of silently copying,
+ * archiving or deleting the link target's contents.
+ */
 fun File.listFilesAndEmptyDirs(): List<File> {
     val result = mutableListOf<File>()
 
-    // A queue of directories to visit. Start with the root.
-    val directoryQueue = ArrayDeque<File>()
-    if (isDirectory) {
-        directoryQueue.add(this)
-    } else if (isFile) {
-        // If the starting path is just a file, add it and return.
+    if (isSymbolicLink(this) || isFile) {
         result.add(this)
         return result
-    } else {
-        // Not a valid file or directory, return an empty list.
+    }
+    if (!isDirectory) {
         return emptyList()
     }
+
+    // A queue of directories to visit. Start with the root.
+    val directoryQueue = ArrayDeque<File>()
+    directoryQueue.add(this)
 
     while (directoryQueue.isNotEmpty()) {
         val dir = directoryQueue.removeFirst()
@@ -425,10 +430,10 @@ fun File.listFilesAndEmptyDirs(): List<File> {
         } else {
             // Process the contents of the non-empty directory
             for (child in children) {
-                if (child.isFile) {
-                    result.add(child)
-                } else if (child.isDirectory) {
-                    directoryQueue.add(child)
+                when {
+                    isSymbolicLink(child) -> result.add(child)
+                    child.isFile -> result.add(child)
+                    child.isDirectory -> directoryQueue.add(child)
                 }
             }
         }

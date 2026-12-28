@@ -5,5 +5,9 @@ import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHold
 data class TaskContentItem(
     val content: ContentHolder,
     val relativePath: String,
-    var status: TaskContentStatus
+    var status: TaskContentStatus,
+    /** Resolved destination (local path or archive entry path), once known. */
+    var destinationPath: String? = null,
+    /** Human-readable reason when [status] is FAILED. */
+    var failureMessage: String? = null
 )

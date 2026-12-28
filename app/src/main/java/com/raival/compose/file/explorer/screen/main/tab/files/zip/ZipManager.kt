@@ -42,7 +42,13 @@ class ZipManager {
     }
 
     fun openArchive(archive: LocalFileHolder) {
-        val existingTreeKey = archiveList.keys.find { archive.uniquePath == it.uniquePath }
+        // Only regular files are opened as archives, and trees are keyed by
+        // canonical path so the same archive reached through a symlinked
+        // folder does not get two divergent trees.
+        if (!archive.file.isFile) return
+        val existingTreeKey = archiveList.keys.find {
+            archive.file.canonicalPath == it.file.canonicalPath
+        }
 
         if (existingTreeKey != null) {
             archiveList[existingTreeKey]?.let { existingTree ->

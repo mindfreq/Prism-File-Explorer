@@ -41,8 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
-import com.raival.compose.file.explorer.common.icons.PrismIcons
-import com.raival.compose.file.explorer.common.icons.Upgrade
 import com.raival.compose.file.explorer.screen.main.tab.files.FilesTab
 import com.raival.compose.file.explorer.screen.main.tab.home.HomeTab
 import com.raival.compose.file.explorer.screen.preferences.PreferencesActivity
@@ -51,8 +49,7 @@ import com.raival.compose.file.explorer.screen.preferences.PreferencesActivity
 fun Toolbar(
     title: String,
     subtitle: String,
-    onToggleAppInfoDialog: (Boolean) -> Unit,
-    hasNewUpdate: Boolean
+    onToggleAppInfoDialog: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -66,15 +63,7 @@ fun Toolbar(
             IconButton(
                 onClick = { onToggleAppInfoDialog(true) }
             ) {
-                if (hasNewUpdate) {
-                    Icon(
-                        imageVector = PrismIcons.Upgrade,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                } else {
-                    Icon(imageVector = Icons.Rounded.Menu, contentDescription = null)
-                }
+                Icon(imageVector = Icons.Rounded.Menu, contentDescription = null)
 
             }
         }
@@ -125,24 +114,6 @@ fun MoreOptionsButton() {
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             val state by mainActivityManager.state.collectAsState()
-
-            if (state.hasNewUpdate && globalClass.preferencesManager.hideToolbar) {
-                DropdownMenuItem(
-                    text = {
-                        Text(text = stringResource(R.string.new_update_available))
-                    },
-                    onClick = {
-                        mainActivityManager.toggleAppInfoDialog(true)
-                        showOptionsMenu = false
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = PrismIcons.Upgrade,
-                            contentDescription = null
-                        )
-                    }
-                )
-            }
 
             if (mainActivityManager.getActiveTab() is FilesTab) {
                 val showHiddenFiles = globalClass.preferencesManager.showHiddenFiles

@@ -26,6 +26,7 @@ import com.raival.compose.file.explorer.coil.audio.AudioFileDecoder
 import com.raival.compose.file.explorer.coil.pdf.PdfFileDecoder
 import com.raival.compose.file.explorer.coil.zip.ZipFileFetcher
 import com.raival.compose.file.explorer.coil.zip.ZipFileKeyer
+import com.raival.compose.file.explorer.common.AppDataMigration
 import com.raival.compose.file.explorer.common.FileExplorerLogger
 import com.raival.compose.file.explorer.screen.main.MainActivityManager
 import com.raival.compose.file.explorer.screen.main.tab.files.coil.DocumentFileMapper
@@ -57,6 +58,9 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
     var isShareMode: Boolean by mutableStateOf(false)
     var shareUris: List<Uri> by mutableStateOf(emptyList())
     companion object {
+        /** Copy/hash budget for the synchronous startup migration pass. */
+        private const val STARTUP_MIGRATION_BUDGET_BYTES = 8L * 1024 * 1024
+
         lateinit var appContext: Context
 
         val globalClass
@@ -71,25 +75,39 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
     lateinit var logger: FileExplorerLogger
         private set
 
+    /**
+     * App-private data directory: `<external files dir>/prism`, i.e.
+     * `Android/data/<package>/files/prism` on the primary volume.
+     *
+     * App-specific external storage is chosen over internal [filesDir]
+     * because the recycle bin can hold arbitrarily large user files and
+     * lives on the same volume as shared storage, so moving a file into
+     * (or restoring it from) the bin stays a fast same-volume rename
+     * instead of a cross-filesystem copy, and the user can still recover
+     * binned files manually. Unlike the legacy shared-storage root
+     * (`.prism`), it needs no storage permission, is not media-scanned,
+     * and is removed on uninstall. Internal storage is only a fallback
+     * for devices where external storage is unavailable.
+     */
+    private val appDataDir: File by lazy {
+        File(getExternalFilesDir(null) ?: filesDir, "prism")
+            .apply { if (!exists()) mkdirs() }
+    }
+
     val appFiles: LocalFileHolder
-        get() = LocalFileHolder(
-            File(Environment.getExternalStorageDirectory(), ".prism")
-                .apply { if (!exists()) mkdirs() }
-        )
+        get() = LocalFileHolder(appDataDir.apply { if (!exists()) mkdirs() })
 
     val recycleBinDir: LocalFileHolder
         get() = LocalFileHolder(
-            File(
-                appFiles.file,
-                "bin"
-            ).apply { mkdirs() })
+            File(appDataDir, "bin").apply { if (!exists()) mkdirs() }
+        )
 
     private var uid = AtomicInteger(0)
 
     val cleanOnExitDir
         get() = LocalFileHolder(
             File(
-                getExternalFilesDir(null),
+                getExternalFilesDir(null) ?: filesDir,
                 "cleanOnExit"
             ).apply { mkdirs() }
         )
@@ -113,7 +131,81 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
 
         appContext = this
 
+        migrateLegacyAppData()
         cleanOnExitDir()
+    }
+
+    /**
+     * Moves legacy app data (shared-storage `.prism`, including the
+     * recycle bin) into app-private storage. A small-budget pass runs
+     * synchronously so small app data is migrated before the UI reads it;
+     * same-volume renames are not budget-limited, so the recycle bin
+     * normally moves instantly too. Anything deferred (large cross-volume
+     * copies) finishes in the background. The migration is idempotent and
+     * never deletes legacy data before its replacement is verified, so it
+     * is safe to run on every launch; once the legacy directory is gone
+     * it is a no-op. See [AppDataMigration].
+     */
+    private fun migrateLegacyAppData() {
+        val legacyDirs = buildList {
+            add(File(Environment.getExternalStorageDirectory(), ".prism"))
+            // If external storage was unavailable on a previous launch the
+            // data may live in internal storage instead; merge it in too.
+            val internalDir = File(filesDir, "prism")
+            if (internalDir.canonicalFile != appDataDir.canonicalFile) {
+                add(internalDir)
+            }
+        }.filter { it.exists() }
+        if (legacyDirs.isEmpty()) return
+
+        var needsBackgroundPass = false
+        for (legacyDir in legacyDirs) {
+            try {
+                val result = AppDataMigration.migrate(
+                    legacyRoot = legacyDir,
+                    newRoot = appDataDir,
+                    maxExpensiveBytes = STARTUP_MIGRATION_BUDGET_BYTES
+                )
+                logMigrationResult(legacyDir, result)
+                if (result.deferredFiles > 0) needsBackgroundPass = true
+            } catch (e: Exception) {
+                logger.logError(e)
+            }
+        }
+
+        if (needsBackgroundPass) {
+            applicationScope.launch {
+                for (legacyDir in legacyDirs) {
+                    try {
+                        val result = AppDataMigration.migrate(
+                            legacyRoot = legacyDir,
+                            newRoot = appDataDir
+                        )
+                        logMigrationResult(legacyDir, result)
+                    } catch (e: Exception) {
+                        logger.logError(e)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun logMigrationResult(legacyDir: File, result: AppDataMigration.Result) {
+        if (result.movedFiles > 0 || result.copiedFiles > 0 ||
+            result.identicalSkipped > 0 || result.collisionsRenamed > 0 ||
+            result.hasWorkRemaining
+        ) {
+            logger.logInfo(
+                "App data migration from ${legacyDir.path}: " +
+                    "moved=${result.movedFiles}, copied=${result.copiedFiles}, " +
+                    "identical=${result.identicalSkipped}, " +
+                    "collisions=${result.collisionsRenamed}, " +
+                    "deferred=${result.deferredFiles}, failed=${result.failedFiles}, " +
+                    "skippedSymlinks=${result.skippedSymlinks}, " +
+                    "legacyRemoved=${result.legacyRemoved}"
+            )
+        }
+        result.failures.forEach { logger.logWarning(it) }
     }
 
     fun cleanOnExitDir() {

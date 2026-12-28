@@ -3,18 +3,19 @@ package com.raival.compose.file.explorer.screen.main.tab.files.task
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
+import com.raival.compose.file.explorer.common.MediaStoreRefresh
+import com.raival.compose.file.explorer.common.deleteTreeNoFollow
 import com.raival.compose.file.explorer.common.emptyString
+import com.raival.compose.file.explorer.common.isArchivePathContained
+import com.raival.compose.file.explorer.common.normalizeArchiveEntryPath
+import com.raival.compose.file.explorer.common.rewriteZipAtomically
 import com.raival.compose.file.explorer.common.toFormattedDate
+import com.raival.compose.file.explorer.common.validateArchiveFile
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ZipFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.apkFileType
-import com.reandroid.archive.ZipAlign
-import java.io.File
-import java.io.FileOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
+import java.util.concurrent.CancellationException
 
 class DeleteTask(
     val sourceContent: List<ContentHolder>
@@ -90,6 +91,11 @@ class DeleteTask(
             return
         }
 
+        if (sourceContent.any { it is ZipFileHolder && it.zipTree.source.extension == apkFileType }) {
+            markAsFailed(globalClass.getString(R.string.apk_read_only))
+            return
+        }
+
         progressMonitor.apply {
             processName = globalClass.resources.getString(R.string.preparing)
             progress = 0.05f
@@ -120,30 +126,6 @@ class DeleteTask(
             }
         }
 
-        // Handle APK alignment if needed
-        if (progressMonitor.status == TaskStatus.RUNNING && sampleContent is ZipFileHolder) {
-            if (sampleContent.zipTree.source.extension == apkFileType) {
-                // Check abortion before alignment
-                if (aborted) {
-                    markAsAborted()
-                    return
-                }
-
-                progressMonitor.apply {
-                    processName = globalClass.resources.getString(R.string.aligning_apk)
-                    progress = 0.95f
-                    contentName = emptyString
-                }
-
-                try {
-                    ZipAlign.alignApk(sampleContent.zipTree.source.file)
-                } catch (e: Exception) {
-                    // Don't fail the entire task for alignment issues
-                    logger.logError(e)
-                }
-            }
-        }
-
         if (progressMonitor.status == TaskStatus.RUNNING) {
             progressMonitor.apply {
                 status = TaskStatus.SUCCESS
@@ -157,6 +139,7 @@ class DeleteTask(
     }
 
     private suspend fun handleLocalFileDeletion() {
+        val changedPaths = mutableListOf<String>()
         pendingContent.forEachIndexed { index, itemToDelete ->
             if (aborted) {
                 markAsAborted()
@@ -174,8 +157,11 @@ class DeleteTask(
 
                 try {
                     val localFile = itemToDelete.source as LocalFileHolder
-                    if (localFile.file.deleteRecursively()) {
+                    // Never follow symbolic links while deleting: a link is
+                    // unlinked itself, its target is left untouched.
+                    if (deleteTreeNoFollow(localFile.file)) {
                         itemToDelete.status = TaskContentStatus.SUCCESS
+                        changedPaths.add(localFile.file.absolutePath)
                     } else {
                         throw Exception(globalClass.getString(R.string.failed_to_delete_file))
                     }
@@ -187,19 +173,19 @@ class DeleteTask(
                             e.message ?: emptyString
                         )
                     )
+                    MediaStoreRefresh.refresh(globalClass, changedPaths)
                     return
                 }
             }
         }
+        MediaStoreRefresh.refresh(globalClass, changedPaths)
     }
 
     private suspend fun handleZipFileDeletion() {
         val zipFileHolder = sourceContent.first() as ZipFileHolder
         val sourceZipFile = zipFileHolder.zipTree.source.file
-        var tempFile: File? = null
 
         try {
-            // Check abortion before processing
             if (aborted) {
                 markAsAborted()
                 return
@@ -210,126 +196,56 @@ class DeleteTask(
                 progress = 0.15f
             }
 
-            // Create temp file for safe operations
-            tempFile = File(sourceZipFile.parent, "${sourceZipFile.nameWithoutExtension}_temp.zip")
+            // Normalized entry paths to delete. Folder deletions match their
+            // whole subtree segment by segment, so deleting "a" can never
+            // delete the sibling "a2/file".
+            val pathsToDelete = pendingContent
+                .filter { it.status == TaskContentStatus.PENDING }
+                .map { normalizeArchiveEntryPath((it.source as ZipFileHolder).uniquePath) }
+                .toSet()
 
-            // Create a set of paths to delete
-            val pathsToDelete = mutableSetOf<String>()
-            val foldersToDelete = mutableSetOf<String>()
-
-            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
-                val zipHolder = item.source as ZipFileHolder
-                val pathToDelete = zipHolder.uniquePath
-                pathsToDelete.add(pathToDelete)
-
-                if (zipHolder.isFolder) {
-                    foldersToDelete.add(pathToDelete)
-                }
-            }
+            // Validate the whole archive first (unsafe names, duplicates,
+            // symlink entries, size/ratio limits). Any problem aborts the
+            // deletion with the original archive untouched.
+            val entries = validateArchiveFile(sourceZipFile)
+            val symlinkEntries = entries.filter { it.isSymlink }
+                .map { normalizeArchiveEntryPath(it.name) }
+                .toSet()
 
             progressMonitor.apply {
                 progress = 0.2f
             }
 
-            // Process the zip file
-            ZipFile(sourceZipFile).use { sourceZip ->
-                ZipOutputStream(FileOutputStream(tempFile)).use { zipOut ->
-                    val entries = sourceZip.entries().toList()
-                    var processedCount = 0
-
-                    entries.forEach { entry ->
-                        if (aborted) {
-                            markAsAborted()
-                            return
-                        }
-
-                        val entryPath = entry.name.removeSuffix("/")
-                        var shouldDelete = false
-
-                        // Check if this entry should be deleted
-                        if (pathsToDelete.contains(entryPath)) {
-                            shouldDelete = true
-                        } else {
-                            // Check if this entry is inside a folder being deleted
-                            for (folderPath in foldersToDelete) {
-                                if (entryPath.startsWith("$folderPath/")) {
-                                    shouldDelete = true
-                                    break
-                                }
-                            }
-                        }
-
-                        if (!shouldDelete) {
-                            // Copy the entry to the new zip
-                            val newEntry = ZipEntry(entry.name).apply {
-                                time = entry.time
-                                if (!entry.isDirectory) {
-                                    method = entry.method
-                                    if (entry.method == ZipEntry.STORED) {
-                                        size = entry.size
-                                        crc = entry.crc
-                                    }
-                                }
-                            }
-
-                            zipOut.putNextEntry(newEntry)
-
-                            if (!entry.isDirectory) {
-                                sourceZip.getInputStream(entry).use { inputStream ->
-                                    inputStream.copyTo(zipOut)
-                                }
-                            }
-
-                            zipOut.closeEntry()
-                        } else {
-                            // Mark corresponding pending items as successful
-                            pendingContent.find {
-                                (it.source as ZipFileHolder).uniquePath == entryPath
-                            }?.status = TaskContentStatus.SUCCESS
-                        }
-
-                        processedCount++
-                        val progressPercent =
-                            0.2f + (0.7f * (processedCount.toFloat() / entries.size))
-
-                        progressMonitor.apply {
-                            contentName = entry.name
-                            progress = progressPercent
-                        }
+            // Rewrite into a temporary sibling and replace the original by
+            // rename only after the new archive is complete. Aborting or
+            // failing leaves the original byte-for-byte intact.
+            rewriteZipAtomically(
+                archive = sourceZipFile,
+                symlinkEntryNames = symlinkEntries,
+                shouldAbort = { aborted },
+                onEntryProcessed = { processed, total, entryName ->
+                    progressMonitor.apply {
+                        contentName = entryName
+                        progress = 0.2f + (0.7f * (processed.toFloat() / total))
                     }
                 }
-            }
-
-            // Check abortion before finalizing
-            if (aborted) {
-                markAsAborted()
-                return
-            }
-
-            progressMonitor.apply {
-                progress = 0.9f
-                processName = globalClass.getString(R.string.finalizing)
-            }
-
-            // Replace the original file with the modified one
-            if (!sourceZipFile.delete()) {
-                throw Exception(globalClass.getString(R.string.failed_to_delete_original_zip_file))
-            }
-
-            if (!tempFile.renameTo(sourceZipFile)) {
-                throw Exception(globalClass.getString(R.string.failed_to_replace_original_zip_file))
-            }
-
-            tempFile = null // Successfully renamed, don't delete in finally
-
-            // Mark any remaining pending items as successful (for virtual folders)
-            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
-                val zipHolder = item.source as ZipFileHolder
-                if (zipHolder.isFolder) {
-                    item.status = TaskContentStatus.SUCCESS
+            ) { entryName, _ ->
+                val shouldDelete = pathsToDelete.any { pathToDelete ->
+                    isArchivePathContained(pathToDelete, entryName)
                 }
+                if (shouldDelete) null else entryName
             }
 
+            MediaStoreRefresh.refresh(globalClass, sourceZipFile)
+
+            // The archive was replaced successfully, so every requested
+            // deletion (including virtual folders without their own entry)
+            // is done.
+            pendingContent.filter { it.status == TaskContentStatus.PENDING }.forEach { item ->
+                item.status = TaskContentStatus.SUCCESS
+            }
+        } catch (_: CancellationException) {
+            markAsAborted()
         } catch (e: Exception) {
             logger.logError(e)
             markAsFailed(
@@ -338,9 +254,6 @@ class DeleteTask(
                     e.message ?: emptyString
                 )
             )
-        } finally {
-            // Clean up temp file if it still exists
-            tempFile?.delete()
         }
     }
 

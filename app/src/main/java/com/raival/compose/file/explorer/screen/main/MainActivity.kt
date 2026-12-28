@@ -114,7 +114,6 @@ class MainActivity : BaseActivity() {
                     }
 
                     LaunchedEffect(Unit) {
-                        mainActivityManager.checkForUpdate()
                         if (hasIntent()) {
                             handleIntent()
                             if (mainActivityState.tabs.isEmpty()) {
@@ -134,7 +133,6 @@ class MainActivity : BaseActivity() {
 
                     AppInfoDialog(
                         show = mainActivityState.showAppInfoDialog,
-                        hasNewUpdate = mainActivityState.hasNewUpdate,
                         onDismiss = { mainActivityManager.toggleAppInfoDialog(false) }
                     )
 
@@ -159,8 +157,7 @@ class MainActivity : BaseActivity() {
                             Toolbar(
                                 title = mainActivityState.title,
                                 subtitle = mainActivityState.subtitle,
-                                hasNewUpdate = mainActivityState.hasNewUpdate,
-                                onToggleAppInfoDialog = { mainActivityManager.toggleAppInfoDialog(it) }
+                                        onToggleAppInfoDialog = { mainActivityManager.toggleAppInfoDialog(it) }
                             )
                         }
                         TabLayout(
