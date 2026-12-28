@@ -299,15 +299,6 @@
     <string name="failed_to_copy_files_to_zip">Falha ao copiar arquivos para o zip</string>
     <string name="failed_to_extract_files_from_zip">Falha ao extrair arquivos do zip</string>
     <string name="failed_to_copy_zip_entries">Falha ao copiar entradas do zip</string>
-    <string name="convert_to_apk">Converter para APK</string>
-    <string name="invalid_bundle_file">Arquivo de pacote APK inválido</string>
-    <string name="merging">Mesclando</string>
-    <string name="signing">Assinando</string>
-    <string name="apk_bundle_merge_success">Arquivo de pacote APK convertido com sucesso para APK</string>
-    <string name="apk_bundle_merge_failed">Falha ao converter pacote APK para APK</string>
-    <string name="apk_bundle_sign_failed">Falha ao assinar o arquivo APK mesclado</string>
-    <string name="auto_sign_merged_apk_bundle_files">Assinar automaticamente arquivos de pacote APK mesclados</string>
-    <string name="auto_sign_merged_apk_bundle_files_description">Assinar automaticamente arquivos de pacote APK mesclados com uma chave de teste</string>
     <string name="customize_home_tab">Personalizar aba inicial</string>
     <string name="customize_home_layout">Personalizar Aba Inicial</string>
     <string name="recently_modified_files">Arquivos modificados recentemente</string>
@@ -370,7 +361,6 @@
     <string name="quick_access_to_common_folders_and_shortcuts">Acesso rápido a pastas e atalhos comuns</string>
     <string name="browse_and_manage_installed_applications">Navegar e gerenciar aplicativos instalados</string>
     <string name="navigate_and_manage_your_files_and_folders">Navegar e gerenciar seus arquivos e pastas</string>
-    <string name="aligning_apk">Alinhando o arquivo APK</string>
     <string name="invalid_apk_file">Arquivo APK inválido</string>
     <string name="some_files_are_moved_into_their_subdirectories_those_will_be_excluded">Alguns arquivos são movidos para seus subdiretórios, eles serão excluídos.</string>
     <string name="failed_to_replace_original_zip_file">Falha ao substituir o arquivo zip original</string>
@@ -395,11 +385,6 @@
     <string name="columns">Colunas</string>
     <string name="grid">Grade</string>
     <string name="choose_display_mode">Escolher modo de exibição</string>
-    <string name="new_update_available">Nova atualização disponível!</string>
-    <string name="check_for_updates_failed_no_internet_connection">Falha ao verificar atualizações: Sem conexão com a internet</string>
-    <string name="check_for_updates_failed_failed_to_connect_to_server">Falha ao verificar atualizações: Falha ao conectar ao servidor</string>
-    <string name="title_upgrade">Atualizar</string>
-    <string name="download_new_update">Baixar nova atualização</string>
     <string name="use_builtin_viewers">Usar visualizadores integrados</string>
     <string name="use_builtin_viewers_desc">Abrir automaticamente arquivos suportados com visualizadores integrados</string>
     <string name="view_type">Modo de exibição</string>
