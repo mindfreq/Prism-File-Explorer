@@ -52,7 +52,7 @@ jobs:
         if: failure()
         run: |
           echo "::error::lint/test failed; summaries follow"
-          tail -60 "$RUNNER_TEMP/gradle.log" | while IFS= read -r line; do echo "::error::$line"; done
+          grep -E "^e: |error:|FAILED|What went wrong|Could not|Unresolved|FAILURE" -A2 "$RUNNER_TEMP/gradle.log" | head -40 | while IFS= read -r line; do echo "::error::$line"; done
           for f in app/build/reports/lint-results-debug.txt app/build/outputs/lint-results-debug.txt; do
             [ -f "$f" ] && head -c 6000 "$f" | while IFS= read -r line; do echo "::error::$line"; done
           done
