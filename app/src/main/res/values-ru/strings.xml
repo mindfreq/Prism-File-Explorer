@@ -369,7 +369,7 @@
     <string name="ignore_case">Игнорировать регистр</string>
     <string name="by_extension">По расширению</string>
     <string name="in_content">В содержимом</string>
-    <string name="max_results">Макс. результатов: %1$d</string>
+    <string name="max_results">Макс. результатов: %1$s</string>
     <string name="searching">Поиск…</string>
     <string name="search_results">Результаты (%1$d)</string>
     <string name="expand">Развернуть</string>
@@ -438,4 +438,14 @@
     <string name="close_tab_on_back_nav">Навигация назад для закрытия вкладок</string>
     <string name="remember_last_session">Запомнить последнюю сессию</string>
     <string name="confirm_before_exit">Подтвердить перед выходом из приложения</string>
+    <string name="save_shared_file">Сохранить файл</string>
+    <string name="save_here">Сохранить здесь</string>
+    <string name="saving_file">Сохранение...</string>
+    <string name="file_saved_successfully">Файл успешно сохранён</string>
+    <string name="failed_to_save_file">Не удалось сохранить файл</string>
+    <string name="destination_folder">Папка назначения</string>
+    <string name="no_files_received">Файлы не получены</string>
+    <string name="unknown_file">Неизвестный файл</string>
+    <string name="shared_files_count">%d общих файлов</string>
+    <string name="apk_read_only">APK-файлы в Prism доступны только для чтения. Извлеките содержимое, отредактируйте его и пересоберите APK с помощью инструмента подписи.</string>
 </resources>

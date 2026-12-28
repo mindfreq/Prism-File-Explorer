@@ -73,8 +73,8 @@ fun BottomOptionsBar(tab: FilesTab) {
         val coroutineScope = rememberCoroutineScope()
         var isSaving by remember { mutableStateOf(false) }
         val fileLabel = if (globalClass.shareUris.size == 1)
-            getSharedFileName(context, globalClass.shareUris[0]) ?: context.getString(R.string.unknown_file)
-        else context.getString(R.string.shared_files_count, globalClass.shareUris.size)
+            getSharedFileName(context, globalClass.shareUris[0]) ?: stringResource(R.string.unknown_file)
+        else stringResource(R.string.shared_files_count, globalClass.shareUris.size)
 
         HorizontalDivider()
         Column(

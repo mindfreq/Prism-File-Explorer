@@ -438,4 +438,14 @@
     <string name="close_tab_on_back_nav">Navegación hacia atrás para cerrar pestañas</string>
     <string name="remember_last_session">Recordar última sesión</string>
     <string name="confirm_before_exit">Confirmar antes de salir de la aplicación</string>
+    <string name="save_shared_file">Guardar archivo</string>
+    <string name="save_here">Guardar aquí</string>
+    <string name="saving_file">Guardando...</string>
+    <string name="file_saved_successfully">Archivo guardado correctamente</string>
+    <string name="failed_to_save_file">No se pudo guardar el archivo</string>
+    <string name="destination_folder">Carpeta de destino</string>
+    <string name="no_files_received">No se recibieron archivos</string>
+    <string name="unknown_file">Archivo desconocido</string>
+    <string name="shared_files_count">%d archivos compartidos</string>
+    <string name="apk_read_only">Los archivos APK son de solo lectura en Prism. Extrae el contenido, edítalo y reconstruye el APK con una herramienta de firma.</string>
 </resources>

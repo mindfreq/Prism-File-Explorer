@@ -114,6 +114,7 @@ fun ImageViewerScreen(instance: ViewerInstance) {
     var imageDimensions by remember { mutableStateOf("" to "") }
     var contentScale by remember { mutableStateOf(ContentScale.Fit) }
     val context = LocalContext.current
+    val noAppFoundToEditMsg = stringResource(R.string.no_app_found_to_edit_this_image)
 
     // Load image data
     LaunchedEffect(instance.uri) {
@@ -326,7 +327,7 @@ fun ImageViewerScreen(instance: ViewerInstance) {
                             if (editIntent.resolveActivity(context.packageManager) != null) {
                                 context.startActivity(chooser)
                             } else {
-                                showMsg(context.getString(R.string.no_app_found_to_edit_this_image))
+                                showMsg(noAppFoundToEditMsg)
                             }
                         },
                         onContentScale = {

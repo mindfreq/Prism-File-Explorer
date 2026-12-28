@@ -438,4 +438,14 @@
     <string name="close_tab_on_back_nav">Nawigacja wsteczna do zamykania kart</string>
     <string name="remember_last_session">Zapamiętaj ostatnią sesję</string>
     <string name="confirm_before_exit">Potwierdź przed wyjściem z aplikacji</string>
+    <string name="save_shared_file">Zapisz plik</string>
+    <string name="save_here">Zapisz tutaj</string>
+    <string name="saving_file">Zapisywanie...</string>
+    <string name="file_saved_successfully">Plik zapisano pomyślnie</string>
+    <string name="failed_to_save_file">Nie udało się zapisać pliku</string>
+    <string name="destination_folder">Folder docelowy</string>
+    <string name="no_files_received">Nie otrzymano plików</string>
+    <string name="unknown_file">Nieznany plik</string>
+    <string name="shared_files_count">%d udostępnionych plików</string>
+    <string name="apk_read_only">Pliki APK są w Prism tylko do odczytu. Wyodrębnij zawartość, edytuj ją i odbuduj APK narzędziem do podpisywania.</string>
 </resources>

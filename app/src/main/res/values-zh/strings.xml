@@ -369,7 +369,7 @@
     <string name="ignore_case">忽略大小写</string>
     <string name="by_extension">按扩展名</string>
     <string name="in_content">在内容中</string>
-    <string name="max_results">最大结果数: %1$d</string>
+    <string name="max_results">最大结果数: %1$s</string>
     <string name="searching">搜索中…</string>
     <string name="search_results">结果 (%1$d)</string>
     <string name="expand">展开</string>
@@ -438,4 +438,14 @@
     <string name="close_tab_on_back_nav">返回导航以关闭标签页</string>
     <string name="remember_last_session">记住上次会话</string>
     <string name="confirm_before_exit">退出应用前确认</string>
+    <string name="save_shared_file">保存文件</string>
+    <string name="save_here">保存到此处</string>
+    <string name="saving_file">正在保存...</string>
+    <string name="file_saved_successfully">文件保存成功</string>
+    <string name="failed_to_save_file">保存文件失败</string>
+    <string name="destination_folder">目标文件夹</string>
+    <string name="no_files_received">未收到文件</string>
+    <string name="unknown_file">未知文件</string>
+    <string name="shared_files_count">%d 个共享文件</string>
+    <string name="apk_read_only">APK 文件在 Prism 中为只读。提取内容、编辑后，使用签名工具重新构建 APK。</string>
 </resources>

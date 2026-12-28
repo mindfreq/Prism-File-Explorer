@@ -369,7 +369,7 @@
     <string name="ignore_case">نادیده گرفتن حروف کوچک و بزرگ</string>
     <string name="by_extension">بر اساس پسوند</string>
     <string name="in_content">در محتوا</string>
-    <string name="max_results">حداکثر نتایج: %1$d</string>
+    <string name="max_results">حداکثر نتایج: %1$s</string>
     <string name="searching">در حال جستجو…</string>
     <string name="search_results">نتایج (%1$d)</string>
     <string name="expand">گسترش</string>
@@ -438,4 +438,14 @@
     <string name="close_tab_on_back_nav">ناوبری بازگشت برای بستن تب‌ها</string>
     <string name="remember_last_session">به خاطر سپردن آخرین جلسه</string>
     <string name="confirm_before_exit">تأیید قبل از خروج از برنامه</string>
+    <string name="save_shared_file">ذخیره فایل</string>
+    <string name="save_here">اینجا ذخیره کن</string>
+    <string name="saving_file">در حال ذخیره...</string>
+    <string name="file_saved_successfully">فایل با موفقیت ذخیره شد</string>
+    <string name="failed_to_save_file">ذخیره فایل ناموفق بود</string>
+    <string name="destination_folder">پوشه مقصد</string>
+    <string name="no_files_received">هیچ فایلی دریافت نشد</string>
+    <string name="unknown_file">فایل ناشناخته</string>
+    <string name="shared_files_count">%d فایل اشتراکی</string>
+    <string name="apk_read_only">فایل‌های APK در Prism فقط خواندنی هستند. محتوا را استخراج و ویرایش کنید و APK را با یک ابزار امضا بازسازی کنید.</string>
 </resources>
