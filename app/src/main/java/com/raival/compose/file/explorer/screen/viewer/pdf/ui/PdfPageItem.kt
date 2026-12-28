@@ -1,6 +1,7 @@
 package com.raival.compose.file.explorer.screen.viewer.pdf.ui
 
 import android.util.Size
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,10 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.dp
 import com.raival.compose.file.explorer.common.isNot
@@ -55,16 +56,22 @@ fun PdfPageItem(
     var bitmap by remember(page.index) { mutableStateOf(page.bitmap) }
     var isLoading by remember(page.index) { mutableStateOf(false) }
 
-    DisposableEffect(page.index) {
-        if (bitmap == null && !isLoading) {
+    // Render for the width the page is actually displayed at (pageSize is in
+    // px here), not a fixed multiple of the PDF point size.
+    DisposableEffect(page.index, pageSize.width) {
+        instance.onPageComposed(page)
+        if (bitmap == null || page.renderedForWidthPx != pageSize.width) {
             isLoading = true
-            instance.renderPage(page) { readyPage ->
+            instance.renderPage(page, targetWidthPx = pageSize.width) { readyPage ->
                 bitmap = readyPage.bitmap
                 isLoading = false
             }
         }
         onDispose {
-            instance.recycle(page)
+            // Keep the bitmap cached for smooth scroll-back; the instance
+            // evicts under a byte budget and recycles everything on close.
+            // Recycling here forced a full re-render on every return.
+            instance.onPageDisposed(page)
         }
     }
 
@@ -87,9 +94,12 @@ fun PdfPageItem(
         ) {
             when {
                 bitmap isNot null -> {
-                    AsyncImage(
+                    // Draw the in-memory bitmap directly. Routing it through
+                    // Coil's AsyncImage added an async request/decode round
+                    // trip (and a blank frame) for an image already in RAM.
+                    Image(
                         modifier = Modifier.fillMaxSize(),
-                        model = bitmap!!,
+                        bitmap = bitmap!!.asImageBitmap(),
                         contentDescription = stringResource(R.string.page, page.index + 1),
                         contentScale = ContentScale.Fit
                     )

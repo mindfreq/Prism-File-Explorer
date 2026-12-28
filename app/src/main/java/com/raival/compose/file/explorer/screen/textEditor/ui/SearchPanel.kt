@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.ui.CheckableText
 import com.raival.compose.file.explorer.common.ui.Space
+import com.raival.compose.file.explorer.screen.textEditor.model.SearchRegex
 import com.raival.compose.file.explorer.screen.textEditor.model.Searcher
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
@@ -30,7 +31,30 @@ fun SearchPanel(
 ) {
     fun codeEditorSearcher() = codeEditor.searcher
     fun hasQuery() =
-        searcher.query.isNotEmpty() && codeEditorSearcher().matchedPositionCount > 0
+        SearchRegex.canSearch(searcher.query, searcher.useRegex) &&
+            codeEditorSearcher().matchedPositionCount > 0
+
+    // The editor compiles regex queries itself and throws
+    // PatternSyntaxException on an unfinished pattern such as "(" typed
+    // character by character, which used to crash the viewer/editor.
+    // Validate first; an invalid pattern simply shows no matches.
+    fun runSearch() {
+        if (searcher.query.isEmpty()) {
+            searcher.regexInvalid = false
+            codeEditor.searcher.stopSearch()
+            codeEditor.invalidate()
+        } else if (SearchRegex.canSearch(searcher.query, searcher.useRegex)) {
+            searcher.regexInvalid = false
+            codeEditor.searcher.search(
+                searcher.query,
+                EditorSearcher.SearchOptions(!searcher.caseSensitive, searcher.useRegex)
+            )
+        } else {
+            searcher.regexInvalid = true
+            codeEditor.searcher.stopSearch()
+            codeEditor.invalidate()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -38,31 +62,23 @@ fun SearchPanel(
             .background(colorScheme.surfaceContainer)
             .padding(8.dp)
     ) {
-        LaunchedEffect(Unit) {
-            if (searcher.query.isNotEmpty()) {
-                codeEditor.searcher.search(
-                    searcher.query,
-                    EditorSearcher.SearchOptions(!searcher.caseSensitive, searcher.useRegex)
-                )
-            }
-        }
+        LaunchedEffect(Unit) { runSearch() }
 
         TextField(
             modifier = Modifier.fillMaxWidth(),
             value = searcher.query,
             onValueChange = {
                 searcher.query = it
-                if (it.isEmpty()) {
-                    codeEditor.searcher.stopSearch()
-                    codeEditor.invalidate()
-                } else {
-                    codeEditor.searcher.search(
-                        it,
-                        EditorSearcher.SearchOptions(!searcher.caseSensitive, searcher.useRegex)
-                    )
-                }
+                runSearch()
             },
             label = { Text(text = stringResource(R.string.find)) },
+            isError = searcher.regexInvalid,
+            supportingText = if (searcher.regexInvalid) {
+                // No dedicated string resource yet; coordinator to localize.
+                { Text(text = "Invalid regular expression") }
+            } else {
+                null
+            },
         )
 
         Space(size = 4.dp)
@@ -87,18 +103,7 @@ fun SearchPanel(
                 checked = searcher.useRegex,
                 onCheckedChange = {
                     searcher.useRegex = it
-                    if (searcher.query.isEmpty()) {
-                        codeEditor.searcher.stopSearch()
-                        codeEditor.invalidate()
-                    } else {
-                        codeEditor.searcher.search(
-                            searcher.query,
-                            EditorSearcher.SearchOptions(
-                                !searcher.caseSensitive,
-                                searcher.useRegex
-                            )
-                        )
-                    }
+                    runSearch()
                 },
                 uncheckedBoxBackgroundColor = colorScheme.surfaceColorAtElevation(8.dp),
                 text = { Text(text = stringResource(R.string.regex)) }
@@ -111,18 +116,7 @@ fun SearchPanel(
                 checked = searcher.caseSensitive,
                 onCheckedChange = {
                     searcher.caseSensitive = it
-                    if (searcher.query.isEmpty()) {
-                        codeEditor.searcher.stopSearch()
-                        codeEditor.invalidate()
-                    } else {
-                        codeEditor.searcher.search(
-                            searcher.query,
-                            EditorSearcher.SearchOptions(
-                                !searcher.caseSensitive,
-                                searcher.useRegex
-                            )
-                        )
-                    }
+                    runSearch()
                 },
                 uncheckedBoxBackgroundColor = colorScheme.surfaceColorAtElevation(8.dp),
                 text = { Text(text = stringResource(R.string.case_sensitive)) }
@@ -135,7 +129,7 @@ fun SearchPanel(
             Space(size = 8.dp)
             OutlinedButton(
                 onClick = {
-                    if (hasQuery()) codeEditorSearcher().replaceCurrentMatch(searcher.replace)
+                    if (hasQuery()) runCatching { codeEditorSearcher().replaceCurrentMatch(searcher.replace) }
                 }
             ) {
                 Text(text = stringResource(R.string.rep))
@@ -143,7 +137,7 @@ fun SearchPanel(
             Space(size = 8.dp)
             OutlinedButton(
                 onClick = {
-                    if (hasQuery()) codeEditorSearcher().replaceAll(searcher.replace)
+                    if (hasQuery()) runCatching { codeEditorSearcher().replaceAll(searcher.replace) }
                 }
             ) {
                 Text(text = stringResource(R.string.all))

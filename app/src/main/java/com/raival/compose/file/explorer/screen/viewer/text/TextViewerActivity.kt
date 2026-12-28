@@ -15,7 +15,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -70,7 +69,6 @@ class TextViewerActivity : ViewerActivity() {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         val symbols = remember { mutableStateListOf<SymbolHolder>() }
-                        val activityScope = rememberCoroutineScope()
 
                         BackHandler(
                             textViewerInstance.requireSave
@@ -94,62 +92,68 @@ class TextViewerActivity : ViewerActivity() {
                         }
 
                         LaunchedEffect(Unit) {
-                            // Temporary solution to prevent OOM exception. Text Editor needs to be refactored to handle large files.
-                            val maxFileSizeBytes = 15 * 1024 * 1024 // 15 MB limit
-                            val fileSize = try {
-                                contentResolver.openFileDescriptor(textViewerInstance.uri, "r")
-                                    ?.use { pfd ->
-                                        pfd.statSize
-                                    } ?: 0L
-                            } catch (_: Exception) {
-                                0L
-                            }
-
-                            if (fileSize > maxFileSizeBytes) {
-                                globalClass.showMsg(globalClass.getString(R.string.file_too_large_to_edit))
-                                finish()
-                                return@LaunchedEffect
-                            }
-
-                            textViewerInstance.readContent(scope = activityScope) {
-                                codeEditor.apply {
-                                    setText(textViewerInstance.content, false, null)
-                                    subscribeAlways<SelectionChangeEvent> {
-                                        textViewerInstance.selectionChangeListener(
-                                            this
+                            // Loading is bounded while streaming (see
+                            // TextFileGuard): provider-reported sizes are
+                            // -1/unknown for many content:// URIs opened
+                            // from other apps, so a size pre-check alone
+                            // let huge files through to an unbounded read.
+                            textViewerInstance.readContent(
+                                onLoaded = {
+                                    codeEditor.apply {
+                                        setText(textViewerInstance.content, false, null)
+                                        subscribeAlways<SelectionChangeEvent> {
+                                            textViewerInstance.selectionChangeListener(
+                                                this
+                                            )
+                                        }
+                                        subscribeAlways<PublishSearchResultEvent> {
+                                            textViewerInstance.selectionChangeListener(
+                                                this
+                                            )
+                                        }
+                                        subscribeAlways<ContentChangeEvent> {
+                                            textViewerInstance.content =
+                                                it.editor.text.toString()
+                                            textViewerInstance.requireSave = true
+                                            textViewerInstance.canUndo = canUndo()
+                                            textViewerInstance.canRedo = canRedo()
+                                        }
+                                    }
+                                    when (textViewerInstance.uriContent.extension) {
+                                        javaFileType -> {
+                                            codeEditor.setEditorLanguage(JavaLanguage())
+                                            textViewerInstance.changeFontStyle(codeEditor)
+                                        }
+                                        kotlinFileType -> {
+                                            codeEditor.setEditorLanguage(KotlinCodeLanguage())
+                                            textViewerInstance.changeFontStyle(codeEditor)
+                                        }
+                                        jsonFileType -> {
+                                            codeEditor.setEditorLanguage(JsonCodeLanguage())
+                                            textViewerInstance.changeFontStyle(codeEditor)
+                                        }
+                                        xmlFileType -> {
+                                            codeEditor.setEditorLanguage(XmlCodeLanguage())
+                                            textViewerInstance.changeFontStyle(codeEditor)
+                                        }
+                                        else -> codeEditor.setEditorLanguage(EmptyLanguage())
+                                    }
+                                },
+                                onError = { error ->
+                                    globalClass.showMsg(
+                                        getString(
+                                            when (error) {
+                                                is TextFileGuard.TooLargeException ->
+                                                    R.string.file_too_large_to_edit
+                                                is SecurityException ->
+                                                    R.string.permission_denied
+                                                else -> R.string.failed_to_open_this_file
+                                            }
                                         )
-                                    }
-                                    subscribeAlways<PublishSearchResultEvent> {
-                                        textViewerInstance.selectionChangeListener(
-                                            this
-                                        )
-                                    }
-                                    subscribeAlways<ContentChangeEvent> {
-                                        textViewerInstance.content = it.editor.text.toString()
-                                        textViewerInstance.requireSave = true
-                                        textViewerInstance.canUndo = canUndo()
-                                        textViewerInstance.canRedo = canRedo()
-                                    }
+                                    )
+                                    finish()
                                 }
-                                val name = textViewerInstance.uriContent.name
-                                if (name != null) {
-                                    if (name.endsWith(javaFileType)) {
-                                        codeEditor.setEditorLanguage(JavaLanguage())
-                                        textViewerInstance.changeFontStyle(codeEditor)
-                                    } else if (name.endsWith(kotlinFileType)) {
-                                        codeEditor.setEditorLanguage(KotlinCodeLanguage())
-                                        textViewerInstance.changeFontStyle(codeEditor)
-                                    } else if (name.endsWith(jsonFileType)) {
-                                        codeEditor.setEditorLanguage(JsonCodeLanguage())
-                                        textViewerInstance.changeFontStyle(codeEditor)
-                                    } else if (name.endsWith(xmlFileType)) {
-                                        codeEditor.setEditorLanguage(XmlCodeLanguage())
-                                        textViewerInstance.changeFontStyle(codeEditor)
-                                    } else {
-                                        codeEditor.setEditorLanguage(EmptyLanguage())
-                                    }
-                                }
-                            }
+                            )
 
                             symbols.addAll(textViewerInstance.updateSymbols())
                         }
@@ -162,6 +166,17 @@ class TextViewerActivity : ViewerActivity() {
                                 onFileNotFound = {
                                     globalClass.showMsg(getString(R.string.file_no_longer_exists))
                                     finish()
+                                },
+                                onError = { error ->
+                                    globalClass.showMsg(
+                                        getString(
+                                            if (error is TextFileGuard.TooLargeException) {
+                                                R.string.file_too_large_to_edit
+                                            } else {
+                                                R.string.failed_to_open_this_file
+                                            }
+                                        )
+                                    )
                                 }
                             )
                         }

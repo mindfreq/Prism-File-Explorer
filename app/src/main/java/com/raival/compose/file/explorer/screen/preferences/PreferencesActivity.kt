@@ -33,7 +33,6 @@ import com.raival.compose.file.explorer.screen.preferences.ui.AppInfoContainer
 import com.raival.compose.file.explorer.screen.preferences.ui.AppearanceContainer
 import com.raival.compose.file.explorer.screen.preferences.ui.BehaviorContainer
 import com.raival.compose.file.explorer.screen.preferences.ui.FileListContainer
-import com.raival.compose.file.explorer.screen.preferences.ui.FileOperationContainer
 import com.raival.compose.file.explorer.screen.preferences.ui.RecentFilesContainer
 import com.raival.compose.file.explorer.screen.preferences.ui.SingleChoiceDialog
 import com.raival.compose.file.explorer.screen.preferences.ui.TextEditorContainer
@@ -88,7 +87,6 @@ class PreferencesActivity : BaseActivity() {
                     ) {
                         AppearanceContainer()
                         FileListContainer()
-                        FileOperationContainer()
                         BehaviorContainer()
                         RecentFilesContainer()
                         TextEditorContainer()

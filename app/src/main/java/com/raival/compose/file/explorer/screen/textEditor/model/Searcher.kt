@@ -10,4 +10,7 @@ class Searcher {
     var replace by mutableStateOf(emptyString)
     var caseSensitive by mutableStateOf(false)
     var useRegex by mutableStateOf(false)
+
+    /** True when [query] is a regex that does not compile (yet). */
+    var regexInvalid by mutableStateOf(false)
 }

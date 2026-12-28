@@ -1,5 +1,6 @@
 package com.raival.compose.file.explorer.screen.viewer.text
 
+import com.raival.compose.file.explorer.common.AtomicFileWriter
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
@@ -23,6 +24,7 @@ import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.exists
+import com.raival.compose.file.explorer.common.UriInfo
 import com.raival.compose.file.explorer.common.getUriInfo
 import com.raival.compose.file.explorer.common.isDarkTheme
 import com.raival.compose.file.explorer.common.isNot
@@ -49,17 +51,46 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.File
-import java.io.InputStreamReader
+import java.io.FileNotFoundException
 import java.io.OutputStreamWriter
 
 class TextViewerInstance(
     override val uri: Uri,
     override val id: String
 ) : ViewerInstance {
-    val uriContent = uri.getUriInfo(globalClass)
+    // getUriInfo() queries the provider unguarded: a content:// URI opened
+    // from another app whose grant is missing/revoked throws SecurityException
+    // here, on the main thread, crashing the viewer before it can report
+    // anything. Fall back to the URI's last segment for display purposes;
+    // actually reading the stream will surface the permission error.
+    val uriContent: UriInfo = try {
+        uri.getUriInfo(globalClass)
+    } catch (e: Exception) {
+        logger.logError(e)
+        UriInfo(
+            uri = uri,
+            name = uri.lastPathSegment?.substringAfterLast('/')
+                ?.takeIf { it.isNotBlank() },
+            size = null,
+            mimeType = null,
+            lastModified = null,
+            extension = null,
+            path = null
+        )
+    }.let { info ->
+        // Providers may return no display name; derive one (and the
+        // extension used for language detection) from the URI itself.
+        val fallbackName = uri.lastPathSegment?.substringAfterLast('/')
+            ?.takeIf { it.isNotBlank() }
+        val name = info.name?.takeIf { it.isNotBlank() } ?: fallbackName
+        info.copy(
+            name = name,
+            extension = (info.extension?.takeIf { it.isNotBlank() }
+                ?: name?.substringAfterLast('.', ""))?.lowercase()
+        )
+    }
     val scope = CoroutineScope(Dispatchers.IO)
 
     val warningDialogProperties = WarningDialogProperties()
@@ -90,22 +121,36 @@ class TextViewerInstance(
     ).map { SymbolHolder(it) }
     private var customSymbolHolders = arrayListOf<SymbolHolder>()
 
-    fun readContent(scope: CoroutineScope, onLoaded: () -> Unit) {
+    /**
+     * Loads the document on IO and reports back on the main thread.
+     * The previous implementation launched in the activity (main) scope and
+     * then "switched" to that same scope's context, so the whole file was
+     * read on the main thread, unbounded: a large file from a provider that
+     * reports no size froze the UI and could OOM. [TextFileGuard] now caps
+     * the stream while reading; over-limit files are refused via [onError]
+     * rather than truncated, because this surface is editable and saving a
+     * truncated buffer would silently delete the rest of the file.
+     */
+    fun readContent(onLoaded: () -> Unit, onError: (Exception) -> Unit) {
         analyseFile()
         scope.launch {
-            content = readSourceFile(this)
-            onLoaded()
+            try {
+                if (TextFileGuard.isKnownTooLarge(uriContent.size ?: -1L)) {
+                    throw TextFileGuard.TooLargeException(TextFileGuard.MAX_TEXT_BYTES)
+                }
+                content = readSourceFile()
+                withContext(Dispatchers.Main) { onLoaded() }
+            } catch (e: Exception) {
+                logger.logError(e)
+                withContext(Dispatchers.Main) { onError(e) }
+            }
         }
     }
 
-    private suspend fun readSourceFile(scope: CoroutineScope): String {
-        return withContext(scope.coroutineContext) {
-            globalClass.contentResolver.openInputStream(uri)?.use { inputStream ->
-                BufferedReader(InputStreamReader(inputStream)).use { reader ->
-                    reader.readText()
-                }
-            } ?: emptyString
-        }
+    private suspend fun readSourceFile(): String = withContext(Dispatchers.IO) {
+        val inputStream = globalClass.contentResolver.openInputStream(uri)
+            ?: throw FileNotFoundException(uri.toString())
+        inputStream.use { TextFileGuard.readBounded(it) }
     }
 
     fun getLightScheme() = LightScheme()
@@ -214,17 +259,42 @@ class TextViewerInstance(
 
     fun checkActiveFileValidity(
         onSourceReload: (newText: String) -> Unit,
-        onFileNotFound: () -> Unit
+        onFileNotFound: () -> Unit,
+        onError: (Exception) -> Unit = {}
     ) {
-        if (!uri.exists(globalClass)) {
+        val exists = try {
+            uri.exists(globalClass)
+        } catch (e: Exception) {
+            logger.logError(e)
+            false
+        }
+        if (!exists) {
             onFileNotFound()
             return
         }
 
-        if (uri.lastModified(globalClass) isNot lastModified) {
+        val currentLastModified = try {
+            uri.lastModified(globalClass)
+        } catch (e: Exception) {
+            logger.logError(e)
+            lastModified
+        }
+        // Providers that report no modification time return 0; only prompt
+        // for a reload when both timestamps are known and differ, otherwise
+        // every resume would offer to discard the user's edits.
+        if (currentLastModified != 0L && lastModified != 0L &&
+            currentLastModified isNot lastModified
+        ) {
             scope.launch {
-                val newText = readSourceFile(this)
-                showSourceFileWarningDialog { onSourceReload(newText) }
+                try {
+                    val newText = readSourceFile()
+                    withContext(Dispatchers.Main) {
+                        showSourceFileWarningDialog { onSourceReload(newText) }
+                    }
+                } catch (e: Exception) {
+                    logger.logError(e)
+                    withContext(Dispatchers.Main) { onError(e) }
+                }
             }
         }
     }
@@ -237,7 +307,11 @@ class TextViewerInstance(
             dismissText = globalClass.getString(R.string.cancel)
             onDismiss = { showWarningDialog = false }
             warningDialogProperties.onConfirm = {
-                lastModified = uri.lastModified(globalClass)
+                lastModified = try {
+                    uri.lastModified(globalClass)
+                } catch (_: Exception) {
+                    lastModified
+                }
                 onConfirm()
                 requireSave = false
                 showWarningDialog = false
@@ -260,12 +334,16 @@ class TextViewerInstance(
                 onIgnore()
                 showWarningDialog = false
             }
-            warningDialogProperties.onConfirm = {
+            onConfirm = {
+                // Only clear the dirty flag once the save actually succeeds;
+                // clearing it up front hid failed saves.
                 save(
-                    onSaved = onSaved,
+                    onSaved = {
+                        requireSave = false
+                        onSaved()
+                    },
                     onFailed = onFailed
                 )
-                requireSave = false
                 showWarningDialog = false
             }
             showWarningDialog = true
@@ -274,7 +352,8 @@ class TextViewerInstance(
 
     fun updateSymbols(): List<SymbolHolder> {
         if (!customSymbolsFile.exists()) {
-            customSymbolsFile.writeText(
+            AtomicFileWriter.writeText(
+                customSymbolsFile,
                 GsonBuilder().setPrettyPrinting().create().toJson(defaultSymbolHolders)
             )
         }
@@ -294,17 +373,23 @@ class TextViewerInstance(
 
     fun save(onSaved: () -> Unit, onFailed: (error: Exception) -> Unit) {
         isSaving = true
+        val snapshot = content
         scope.launch {
             try {
-                globalClass.contentResolver.openOutputStream(uri, "wt").use { outputStream ->
-                    BufferedWriter(OutputStreamWriter(outputStream)).use { writer ->
-                        writer.write(content)
+                // "wt" truncates before writing; a read-only grant (typical
+                // for files opened from other apps) throws here and is
+                // reported instead of being mistaken for a successful save.
+                val outputStream = globalClass.contentResolver.openOutputStream(uri, "wt")
+                    ?: throw FileNotFoundException(uri.toString())
+                outputStream.use { stream ->
+                    BufferedWriter(OutputStreamWriter(stream, Charsets.UTF_8)).use { writer ->
+                        writer.write(snapshot)
                     }
-                    withContext(Dispatchers.Main) { onSaved().also { isSaving = false } }
                 }
+                withContext(Dispatchers.Main) { isSaving = false; onSaved() }
             } catch (e: Exception) {
                 logger.logError(e)
-                withContext(Dispatchers.Main) { onFailed(e).also { isSaving = false } }
+                withContext(Dispatchers.Main) { isSaving = false; onFailed(e) }
             }
         }
     }
@@ -325,9 +410,12 @@ class TextViewerInstance(
                     autoIndent = it.autoIndent
                     boldMatchingDelimiters = false
                     formatPastedText = true
-                    isWordwrap = it.wordWrap
                 }
             }
+            // Go through the editor's own setter (as the options menu toggle
+            // does) instead of only flipping props.isWordwrap, so the wrap
+            // layout is actually (re)computed for the initial state.
+            isWordwrap = globalClass.preferencesManager.wordWrap
 
             globalClass.preferencesManager.let {
                 editable = !it.readOnly

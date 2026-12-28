@@ -22,6 +22,7 @@ import com.google.gson.reflect.TypeToken
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
+import com.raival.compose.file.explorer.common.AtomicFileWriter
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.isDarkTheme
 import com.raival.compose.file.explorer.common.isNot
@@ -114,9 +115,14 @@ class TextEditorManager {
 
     fun updateSymbols() {
         if (!customSymbolsFile.exists()) {
-            customSymbolsFile.writeText(
-                GsonBuilder().setPrettyPrinting().create().toJson(defaultSymbolHolders)
-            )
+            try {
+                AtomicFileWriter.writeText(
+                    customSymbolsFile.file,
+                    GsonBuilder().setPrettyPrinting().create().toJson(defaultSymbolHolders)
+                )
+            } catch (e: Exception) {
+                logger.logError(e)
+            }
         }
 
         try {
@@ -232,27 +238,54 @@ class TextEditorManager {
     private fun save(fileInstance: FileInstance, onSaved: () -> Unit) {
         isSaving = true
         scope.launch {
-            fileInstance.apply {
-                file.writeText(fileInstance.content.toString())
-                lastModified = fileInstance.file.lastModified
-                requireSave = false
-                requireSaveCurrentFile = false
+            try {
+                // Atomic write: the original file is never truncated, so a
+                // failed or interrupted save leaves it intact.
+                AtomicFileWriter.writeText(
+                    fileInstance.file.file,
+                    fileInstance.content.toString()
+                )
+                fileInstance.apply {
+                    lastModified = file.lastModified
+                    requireSave = false
+                    requireSaveCurrentFile = false
+                }
+                withContext(Dispatchers.Main) { onSaved() }
+            } catch (e: Exception) {
+                logger.logError(e)
+                withContext(Dispatchers.Main) {
+                    globalClass.showMsg(R.string.failed_to_save)
+                }
+            } finally {
+                isSaving = false
             }
-            withContext(Dispatchers.Main) { onSaved() }
-            isSaving = false
         }
     }
 
     fun save(onSaved: () -> Unit, onFailed: () -> Unit) {
         isSaving = true
         scope.launch {
-            getFileInstance()?.let { instance ->
-                activeFile.writeText(instance.content.toString())
+            val instance = getFileInstance()
+            if (instance == null) {
+                withContext(Dispatchers.Main) { onFailed() }
+                isSaving = false
+                return@launch
+            }
+            try {
+                // Atomic write: the original file is never truncated, so a
+                // failed or interrupted save leaves it intact and the
+                // unsaved-changes state is kept.
+                AtomicFileWriter.writeText(activeFile.file, instance.content.toString())
                 instance.lastModified = activeFile.lastModified
                 instance.requireSave = false
                 requireSaveCurrentFile = false
-                withContext(Dispatchers.Main) { onSaved().also { isSaving = false } }
-            } ?: withContext(Dispatchers.Main) { onFailed().also { isSaving = false } }
+                withContext(Dispatchers.Main) { onSaved() }
+            } catch (e: Exception) {
+                logger.logError(e)
+                withContext(Dispatchers.Main) { onFailed() }
+            } finally {
+                isSaving = false
+            }
         }
     }
 

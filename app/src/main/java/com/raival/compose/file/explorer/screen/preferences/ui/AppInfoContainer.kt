@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
+import com.raival.compose.file.explorer.common.AtomicFileWriter
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.showMsg
 import com.raival.compose.file.explorer.screen.main.ui.AppInfoDialog
@@ -29,8 +30,7 @@ fun AppInfoContainer() {
 
     AppInfoDialog(
         show = showAppInfoDialog,
-        onDismiss = { showAppInfoDialog = false },
-        hasNewUpdate = globalClass.mainActivityManager.newUpdate != null
+        onDismiss = { showAppInfoDialog = false }
     )
 
     Container(title = stringResource(R.string.other)) {
@@ -40,9 +40,19 @@ fun AppInfoContainer() {
             icon = Icons.Rounded.Upload,
             onClick = {
                 scope.launch {
-                    val data = exportPreferences()
-                    File(globalClass.appFiles.file, "preferences.prismPrefs").writeText(data)
-                    showMsg(globalClass.getString(R.string.exported_prism_preferences))
+                    try {
+                        val data = exportPreferences()
+                        // Atomic export: a failed/interrupted export never
+                        // leaves a truncated preferences file behind.
+                        AtomicFileWriter.writeText(
+                            File(globalClass.appFiles.file, "preferences.prismPrefs"),
+                            data
+                        )
+                        showMsg(globalClass.getString(R.string.exported_prism_preferences))
+                    } catch (e: Exception) {
+                        globalClass.logger.logError(e)
+                        showMsg(globalClass.getString(R.string.failed_to_save))
+                    }
                 }
             }
         )

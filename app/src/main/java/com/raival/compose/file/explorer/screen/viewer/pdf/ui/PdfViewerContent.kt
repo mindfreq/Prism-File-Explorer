@@ -1,16 +1,23 @@
 package com.raival.compose.file.explorer.screen.viewer.pdf.ui
 
 import android.util.Size
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,17 +30,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.isNot
 import com.raival.compose.file.explorer.screen.viewer.pdf.PdfViewerInstance
 import com.raival.compose.file.explorer.screen.viewer.pdf.misc.PdfPageHolder
-import kotlinx.coroutines.Dispatchers.IO
-import kotlinx.coroutines.withContext
-import my.nanihadesuka.compose.InternalLazyColumnScrollbar
-import my.nanihadesuka.compose.ScrollbarLayoutSide
-import my.nanihadesuka.compose.ScrollbarSettings
 import net.engawapg.lib.zoomable.ExperimentalZoomableApi
 import net.engawapg.lib.zoomable.rememberZoomState
 import net.engawapg.lib.zoomable.zoomableWithScroll
@@ -80,20 +84,30 @@ fun PdfViewerContent(instance: PdfViewerInstance, onBackPress: () -> Unit) {
             showToolbars = isFirstItemVisible
         }
 
+        val density = LocalDensity.current
         LaunchedEffect(Unit) {
-            withContext(IO) {
-                instance.prepare { success ->
-                    if (success) {
-                        defaultPageSize = Size(
-                            constraints.maxWidth,
-                            instance.defaultPageSize.height * constraints.maxWidth / instance.defaultPageSize.width
-                        )
-                        pdfPages.addAll(instance.pages)
-                        isLoading = false
-                    } else {
-                        errorMessage = globalClass.getString(R.string.failed_to_load_pdf)
-                        isLoading = false
-                    }
+            // prepare() does its provider/renderer work on IO and calls back
+            // on the main thread; previously the callback mutated snapshot
+            // state (pdfPages/isLoading) from the IO thread.
+            instance.prepare { success ->
+                if (success && instance.defaultPageSize.width > 0) {
+                    // Displayed page width: viewport minus the list's
+                    // horizontal padding. Bitmaps are rendered for this
+                    // width instead of a fixed multiple of the point size.
+                    val horizontalPaddingPx = with(density) { 32.dp.roundToPx() }
+                    val pageWidthPx = (constraints.maxWidth - horizontalPaddingPx)
+                        .coerceAtLeast(1)
+                    defaultPageSize = Size(
+                        pageWidthPx,
+                        instance.defaultPageSize.height * pageWidthPx /
+                            instance.defaultPageSize.width
+                    )
+                    pdfPages.clear()
+                    pdfPages.addAll(instance.pages)
+                    isLoading = false
+                } else {
+                    errorMessage = globalClass.getString(R.string.failed_to_load_pdf)
+                    isLoading = false
                 }
             }
         }
@@ -145,23 +159,13 @@ fun PdfViewerContent(instance: PdfViewerInstance, onBackPress: () -> Unit) {
                         )
                     }
                 }
-                InternalLazyColumnScrollbar(
-                    modifier = Modifier.padding(top = 110.dp),
-                    state = listState,
-                    settings = ScrollbarSettings.Default.copy(
-                        thumbUnselectedColor = colorScheme.surfaceContainerHigh,
-                        thumbSelectedColor = colorScheme.primary,
-                        side = ScrollbarLayoutSide.Start,
-                        thumbThickness = 6.dp,
-                        scrollbarPadding = 12.dp
-                    ),
-                    indicatorContent = { index, isPressed ->
-                        PageIndicator(
-                            pageNumber = visiblePageNumbers,
-                            isPressed = isPressed,
-                            totalPages = pdfPages.size
-                        )
-                    }
+                PdfScrollbar(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 110.dp, start = 4.dp),
+                    listState = listState,
+                    pageNumber = visiblePageNumbers,
+                    totalPages = pdfPages.size
                 )
 
                 TopToolbar(
@@ -171,6 +175,73 @@ fun PdfViewerContent(instance: PdfViewerInstance, onBackPress: () -> Unit) {
                     onInfoClick = {
                         showInfoDialog = true
                     }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Small in-house replacement for the nanihadesuka LazyColumnScrollbar
+ * (JitPack dependency being removed). Non-draggable: it mirrors the old
+ * look (6dp thumb at the start edge, page indicator while scrolling) from
+ * the list's layout info. Item 0 is the toolbar spacer, so page items start
+ * at index 1.
+ */
+@Composable
+private fun PdfScrollbar(
+    modifier: Modifier = Modifier,
+    listState: LazyListState,
+    pageNumber: String,
+    totalPages: Int
+) {
+    if (totalPages <= 1) return
+
+    val thumbFraction by remember(listState, totalPages) {
+        derivedStateOf {
+            val visible = listState.layoutInfo.visibleItemsInfo
+                .count { it.index > 0 }
+            (visible.toFloat() / totalPages).coerceIn(0.05f, 1f)
+        }
+    }
+    val offsetFraction by remember(listState, totalPages) {
+        derivedStateOf {
+            val firstPageIndex = (listState.firstVisibleItemIndex - 1)
+                .coerceAtLeast(0)
+            (firstPageIndex.toFloat() / totalPages).coerceIn(0f, 1f)
+        }
+    }
+    val isScrolling = listState.isScrollInProgress
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(48.dp)
+    ) {
+        val trackHeight = maxHeight
+        val thumbHeight = trackHeight * thumbFraction
+        val thumbOffset = (trackHeight - thumbHeight) * offsetFraction
+
+        Box(
+            modifier = Modifier
+                .offset(y = thumbOffset)
+                .width(6.dp)
+                .height(thumbHeight)
+                .clip(RoundedCornerShape(3.dp))
+                .background(
+                    if (isScrolling) colorScheme.primary
+                    else colorScheme.surfaceContainerHigh
+                )
+        )
+        if (isScrolling) {
+            Box(
+                modifier = Modifier
+                    .offset(x = 10.dp, y = thumbOffset)
+            ) {
+                PageIndicator(
+                    pageNumber = pageNumber,
+                    isPressed = true,
+                    totalPages = totalPages
                 )
             }
         }

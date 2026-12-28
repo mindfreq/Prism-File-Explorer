@@ -160,12 +160,6 @@ class PreferencesManager {
     )
 
     //---------- File Operation -------------//
-    var signMergedApkBundleFiles by prefMutableState(
-        keyName = "signMergedApkBundleFiles",
-        defaultValue = true,
-        getPreferencesKey = { booleanPreferencesKey(it) }
-    )
-
     var moveToRecycleBin by prefMutableState(
         keyName = "moveToRecycleBin",
         defaultValue = true,
