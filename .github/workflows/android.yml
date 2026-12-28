@@ -46,12 +46,13 @@ jobs:
         run: chmod +x gradlew
 
       - name: Lint and unit tests
-        run: ./gradlew :app:lintDebug :app:testDebugUnitTest
+        run: ./gradlew :app:lintDebug :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
 
       - name: Report lint/test failures
         if: failure()
         run: |
           echo "::error::lint/test failed; summaries follow"
+          tail -60 "$RUNNER_TEMP/gradle.log" | while IFS= read -r line; do echo "::error::$line"; done
           for f in app/build/reports/lint-results-debug.txt app/build/outputs/lint-results-debug.txt; do
             [ -f "$f" ] && head -c 6000 "$f" | while IFS= read -r line; do echo "::error::$line"; done
           done
