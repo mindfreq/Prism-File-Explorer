@@ -129,3 +129,5 @@ jobs:
           else
             gh release create "$tag" "$RUNNER_TEMP/release-assets/prism-v$version.apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk.sha256" --title "Prism File Explorer $tag" --notes "$notes"
           fi
+
+# CI: lint/test/build on push; signed GitHub Release only on manual workflow_dispatch.
