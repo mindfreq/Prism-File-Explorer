@@ -48,6 +48,16 @@ jobs:
       - name: Lint and unit tests
         run: ./gradlew :app:lintDebug :app:testDebugUnitTest
 
+      - name: Report lint/test failures
+        if: failure()
+        run: |
+          echo "::error::lint/test failed; summaries follow"
+          for f in app/build/reports/lint-results-debug.txt app/build/outputs/lint-results-debug.txt; do
+            [ -f "$f" ] && head -c 6000 "$f" | while IFS= read -r line; do echo "::error::$line"; done
+          done
+          grep -Rhs -E '<failure|<error' app/build/test-results/testDebugUnitTest/ 2>/dev/null | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+          grep -Rhs -E 'FAILED|error:|e: file' app/build/reports/ 2>/dev/null | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+
       - name: Decode release keystore (optional)
         env:
           PRISM_KEYSTORE_BASE64: ${{ secrets.PRISM_KEYSTORE_BASE64 }}
