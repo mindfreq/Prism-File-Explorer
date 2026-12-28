@@ -24,9 +24,18 @@ on:
       - 'gradlew.bat'
       - 'settings.gradle.kts'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag (leave empty to use v<versionName>, e.g. v1.3.3)'
+        required: false
+        type: string
+      release_notes:
+        description: 'Release notes (optional)'
+        required: false
+        type: string
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -88,3 +97,35 @@ jobs:
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      # Manual runs only: publish a GitHub Release with the signed APK.
+      # Push/PR runs never reach this step. Re-running with an existing
+      # tag updates the release assets (--clobber) instead of failing.
+      - name: Publish GitHub Release (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.release_notes }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PRISM_KEYSTORE_PATH:-}" ]; then
+            echo "::error::Signing secrets are absent; refusing to publish an unsigned release. Add PRISM_KEYSTORE_BASE64, PRISM_KEYSTORE_PASSWORD, PRISM_KEY_ALIAS and PRISM_KEY_PASSWORD in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          version_name=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          tag="${INPUT_VERSION:-v$version_name}"
+          version="${tag#v}"
+          apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          if [[ "$apk" == *unsigned* ]]; then
+            echo "::error::Release APK is unsigned ($apk); refusing to publish."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          cp "$apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk"
+          (cd "$RUNNER_TEMP/release-assets" && sha256sum "prism-v$version.apk" > "prism-v$version.apk.sha256")
+          notes="${INPUT_NOTES:-Prism File Explorer $tag}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$RUNNER_TEMP/release-assets/prism-v$version.apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk.sha256" --clobber
+          else
+            gh release create "$tag" "$RUNNER_TEMP/release-assets/prism-v$version.apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk.sha256" --title "Prism File Explorer $tag" --notes "$notes"
+          fi

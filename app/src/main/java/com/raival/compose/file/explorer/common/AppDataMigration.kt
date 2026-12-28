@@ -216,6 +216,7 @@ object AppDataMigration {
             if (!destination.exists()) destination.mkdirs()
         }
 
+        if (!destination.exists()) destination.mkdirs()
         if (!destination.isDirectory) {
             counters.fail("Cannot create directory: ${destination.path}")
             return budget
