@@ -108,7 +108,29 @@ jobs:
           PRISM_KEYSTORE_PASSWORD: ${{ secrets.PRISM_KEYSTORE_PASSWORD }}
           PRISM_KEY_ALIAS: ${{ secrets.PRISM_KEY_ALIAS }}
           PRISM_KEY_PASSWORD: ${{ secrets.PRISM_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleDebug :app:assembleRelease
+        run: ./gradlew :app:assembleDebug :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/build.log"; exit ${PIPESTATUS[0]}
+
+      - name: Prepare build failure report
+        if: failure()
+        run: |
+          grep -E "^e: |error:|FAILED|What went wrong|Could not|Execution failed|FAILURE|Caused by" -A3 "$RUNNER_TEMP/build.log" | head -36 > "$RUNNER_TEMP/build-failures.txt" || true
+          wc -l "$RUNNER_TEMP/build-failures.txt"
+
+      - name: Build failure details 1
+        if: failure()
+        run: sed -n '1,9p' "$RUNNER_TEMP/build-failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Build failure details 2
+        if: failure()
+        run: sed -n '10,18p' "$RUNNER_TEMP/build-failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Build failure details 3
+        if: failure()
+        run: sed -n '19,27p' "$RUNNER_TEMP/build-failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Build failure details 4
+        if: failure()
+        run: sed -n '28,36p' "$RUNNER_TEMP/build-failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
