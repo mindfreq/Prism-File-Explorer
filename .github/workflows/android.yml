@@ -57,16 +57,37 @@ jobs:
       - name: Lint and unit tests
         run: ./gradlew :app:lintDebug :app:testDebugUnitTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; exit ${PIPESTATUS[0]}
 
-      - name: Report lint/test failures
+      # GitHub shows at most 10 annotations per step, so failure
+      # details are emitted in chunks across several steps.
+      - name: Prepare failure report
         if: failure()
         run: |
-          echo "::error::lint/test failed; summaries follow"
-          grep -E "^e: |error:|FAILED|What went wrong|Could not|Unresolved|FAILURE" -A2 "$RUNNER_TEMP/gradle.log" | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+          out="$RUNNER_TEMP/failures.txt"
+          : > "$out"
           for f in app/build/reports/lint-results-debug.txt app/build/outputs/lint-results-debug.txt; do
-            [ -f "$f" ] && grep -B1 -A3 "Error:" "$f" | head -60 | while IFS= read -r line; do echo "::error::$line"; done
+            [ -f "$f" ] && grep -E ": Error: " "$f" >> "$out" || true
           done
-          grep -Rhs -E '<failure|<error' app/build/test-results/testDebugUnitTest/ 2>/dev/null | head -20 | while IFS= read -r line; do echo "::error::$line"; done
-          grep -Rhs -E 'FAILED|error:|e: file' app/build/reports/ 2>/dev/null | head -20 | while IFS= read -r line; do echo "::error::$line"; done
+          grep -E "^e: " "$RUNNER_TEMP/gradle.log" >> "$out" || true
+          grep -Rhs -E '<failure message=|<error message=' app/build/test-results/testDebugUnitTest/ 2>/dev/null | sed -E 's/<[^>]*message="([^"]*)".*/TEST: \1/' >> "$out" || true
+          grep -E "FAILED$|tests? (completed|failed)" "$RUNNER_TEMP/gradle.log" >> "$out" || true
+          sort -u "$out" -o "$out"
+          wc -l "$out"
+
+      - name: Failure details 1
+        if: failure()
+        run: sed -n '1,9p' "$RUNNER_TEMP/failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Failure details 2
+        if: failure()
+        run: sed -n '10,18p' "$RUNNER_TEMP/failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Failure details 3
+        if: failure()
+        run: sed -n '19,27p' "$RUNNER_TEMP/failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
+
+      - name: Failure details 4
+        if: failure()
+        run: sed -n '28,36p' "$RUNNER_TEMP/failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
 
       - name: Decode release keystore (optional)
         env:
