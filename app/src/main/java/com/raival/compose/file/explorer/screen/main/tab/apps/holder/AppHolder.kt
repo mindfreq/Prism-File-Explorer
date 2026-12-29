@@ -14,7 +14,6 @@ data class AppHolder(
     val lastUpdateDate: Date,
     val targetSdkVersion: Int,
     val minSdkVersion: Int,
-    val permissions: List<String>,
     val category: String,
     val dataDir: String,
     val uid: Int,

@@ -43,6 +43,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -65,6 +67,7 @@ import com.raival.compose.file.explorer.common.toFormattedSize
 import com.raival.compose.file.explorer.common.ui.BottomSheetDialog
 import com.raival.compose.file.explorer.common.ui.Space
 import com.raival.compose.file.explorer.screen.main.tab.apps.holder.AppHolder
+import com.raival.compose.file.explorer.screen.main.tab.apps.provider.getAppPermissions
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.task.CopyTask
 import java.io.File
@@ -76,6 +79,14 @@ fun AppInfoBottomSheet(
     onDismiss: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var permissions by remember(app.packageName) { mutableStateOf<List<String>>(emptyList()) }
+
+    // Permissions are fetched only when the permissions tab is opened.
+    LaunchedEffect(selectedTab, app.packageName) {
+        if (selectedTab == 2 && permissions.isEmpty()) {
+            permissions = getAppPermissions(globalClass, app.packageName)
+        }
+    }
 
     BottomSheetDialog(onDismissRequest = onDismiss) {
         Column(
@@ -321,7 +332,7 @@ fun AppInfoBottomSheet(
                                 modifier = Modifier.padding(bottom = 8.dp)
                             )
                         }
-                        items(app.permissions) { permission ->
+                        items(permissions) { permission ->
                             Card(
                                 modifier = Modifier
                                     .fillMaxWidth()

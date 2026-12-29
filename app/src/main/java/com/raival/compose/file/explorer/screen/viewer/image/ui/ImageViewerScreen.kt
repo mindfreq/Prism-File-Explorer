@@ -83,12 +83,13 @@ import coil3.toBitmap
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.App.Companion.logger
 import com.raival.compose.file.explorer.R
-import com.raival.compose.file.explorer.common.read
 import com.raival.compose.file.explorer.common.showMsg
 import com.raival.compose.file.explorer.screen.viewer.ViewerActivity
 import com.raival.compose.file.explorer.screen.viewer.ViewerInstance
 import com.raival.compose.file.explorer.screen.viewer.image.misc.ImageInfo
 import com.raival.compose.file.explorer.screen.viewer.image.misc.ImageInfo.Companion.extractImageInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -104,7 +105,6 @@ fun ImageViewerScreen(instance: ViewerInstance) {
         Color.Black
     )
     var currentImageBackgroundColorIndex by remember { mutableIntStateOf(0) }
-    var imageData by remember { mutableStateOf(ByteArray(0)) }
     var isLoading by remember { mutableStateOf(true) }
     var isError by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
@@ -116,21 +116,11 @@ fun ImageViewerScreen(instance: ViewerInstance) {
     val context = LocalContext.current
     val noAppFoundToEditMsg = stringResource(R.string.no_app_found_to_edit_this_image)
 
-    // Load image data
-    LaunchedEffect(instance.uri) {
-        try {
-            imageData = instance.uri.read()
-            isLoading = false
-        } catch (e: Exception) {
-            logger.logError(e)
-            isError = true
-            isLoading = false
-        }
-    }
-
-    // Extract image info when image is loaded
-    LaunchedEffect(imageData, imageDimensions.first) {
-        if (imageData.isNotEmpty() && imageDimensions.first.isNotEmpty()) {
+    // Coil loads/decodes the image itself. The whole file used to be read
+    // into a ByteArray first as a loading gate, then decoded again by Coil:
+    // double IO and OOM risk on large photos for no benefit.
+    LaunchedEffect(imageDimensions.first) {
+        if (imageDimensions.first.isNotEmpty()) {
             imageInfo =
                 extractImageInfo(instance.uri, imageDimensions.first, imageDimensions.second)
         }
@@ -149,7 +139,6 @@ fun ImageViewerScreen(instance: ViewerInstance) {
             )
     ) {
         when {
-            isLoading -> LoadingState()
             isError -> ErrorState(onClose = {
                 (context as? ViewerActivity)?.finish()
             })
@@ -164,6 +153,7 @@ fun ImageViewerScreen(instance: ViewerInstance) {
                         .listener(
                             onSuccess = { _, state ->
                                 image = state.image
+                                isLoading = false
                                 image?.let {
                                     imageDimensions = "${it.width}" to "${it.height}"
                                 }
@@ -185,14 +175,37 @@ fun ImageViewerScreen(instance: ViewerInstance) {
                         .background(imageBackgroundColors[currentImageBackgroundColorIndex])
                 )
 
-                // Extract dominant color
+                if (isLoading) {
+                    LoadingState()
+                }
+
+                // Extract dominant color off the main thread from a small
+                // downscale; Palette on a full-size copy froze the viewer.
                 LaunchedEffect(image) {
-                    if (image != null) {
-                        val bitmap = image!!.toBitmap().copy(Bitmap.Config.ARGB_8888, false)
-                        val palette = Palette.from(bitmap).generate()
-                        dominantColor = Color(palette.getDominantColor(defaultColor.toArgb()))
-                        secondaryColor = Color(palette.getMutedColor(defaultColor.toArgb()))
+                    val loaded = image ?: return@LaunchedEffect
+                    val palette = withContext(Dispatchers.Default) {
+                        val source = loaded.toBitmap()
+                        val largest = maxOf(source.width, source.height)
+                        val small = if (largest > 128) {
+                            val scale = 128f / largest
+                            Bitmap.createScaledBitmap(
+                                source,
+                                (source.width * scale).toInt().coerceAtLeast(1),
+                                (source.height * scale).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else {
+                            source
+                        }
+                        val argb = if (small.config == Bitmap.Config.ARGB_8888) {
+                            small
+                        } else {
+                            small.copy(Bitmap.Config.ARGB_8888, false)
+                        }
+                        Palette.from(argb).generate()
                     }
+                    dominantColor = Color(palette.getDominantColor(defaultColor.toArgb()))
+                    secondaryColor = Color(palette.getMutedColor(defaultColor.toArgb()))
                 }
 
                 // Animated gradient overlay for top bar

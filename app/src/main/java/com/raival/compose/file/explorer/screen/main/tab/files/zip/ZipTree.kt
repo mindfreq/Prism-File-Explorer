@@ -38,6 +38,19 @@ class ZipTree(
     val extractedFiles = hashMapOf<String, LocalFileHolder>()
     private val nodes = hashMapOf<String, ZipNode>()
 
+    // Entry metadata captured during build(). Thumbnail fetches and preview
+    // extraction used to re-open the archive and map every header per item.
+    @Volatile
+    private var metadataByPath: Map<String, ArchiveEntryMetadata>? = null
+
+    fun metadataFor(normalizedPath: String): ArchiveEntryMetadata? {
+        metadataByPath?.let { return it[normalizedPath] }
+        val loaded = com.raival.compose.file.explorer.common
+            .readArchiveEntryMetadataByPath(source.file)
+        metadataByPath = loaded
+        return loaded[normalizedPath]
+    }
+
     private val root = ZipNode(
         name = source.displayName,
         path = emptyString,
@@ -112,6 +125,7 @@ class ZipTree(
 
     fun reset() {
         isReady = false
+        metadataByPath = null
         timeStamp = source.lastModified
     }
 
@@ -121,6 +135,7 @@ class ZipTree(
 
     private fun build() {
         isReady = false
+        metadataByPath = null
         nodes.clear()
         nodes[emptyString] = root.apply { children.clear() }
 
@@ -147,6 +162,10 @@ class ZipTree(
             return
         }
 
+        metadataByPath = entries.mapNotNull { entry ->
+            runCatching { normalizeArchiveEntryPath(entry.name) }.getOrNull()
+                ?.let { it to entry }
+        }.toMap()
         buildTree(entries)
         isReady = true
     }
@@ -196,7 +215,9 @@ class ZipTree(
             for ((index, segment) in segments.withIndex()) {
                 val isLastSegment = index == segments.lastIndex
                 currentPath = if (currentPath.isEmpty()) segment else "$currentPath/$segment"
-                val childNode = currentNode.children.find { it.name == segment }
+                // Map lookup, not children.find: a flat folder with tens of
+                // thousands of entries made tree building quadratic.
+                val childNode = nodes[currentPath]
                 if (childNode == null) {
                     val newNode = ZipNode(
                         name = segment,

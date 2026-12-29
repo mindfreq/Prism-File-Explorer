@@ -62,10 +62,14 @@ class AppsTab : Tab() {
     }
 
     fun fetchInstalledApps() {
+        if (isLoading) return
         isLoading = true
         scope.launch {
             try {
                 val apps = getInstalledApps(globalClass)
+                // Clear first: re-entry used to append duplicates.
+                systemApps.clear()
+                userApps.clear()
                 apps.forEach { app ->
                     if (app.isSystemApp) systemApps.add(app)
                     else userApps.add(app)

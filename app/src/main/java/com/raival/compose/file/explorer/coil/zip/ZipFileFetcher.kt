@@ -8,7 +8,6 @@ import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.raival.compose.file.explorer.common.normalizeArchiveEntryPath
-import com.raival.compose.file.explorer.common.readArchiveEntryMetadataByPath
 import com.raival.compose.file.explorer.common.readStreamLimited
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ZipFileHolder
 import kotlinx.coroutines.Dispatchers
@@ -35,7 +34,7 @@ class ZipFileFetcher(
             // bytes are counted while streaming: a header that understates
             // the real size cannot exhaust memory.
             val entryPath = normalizeArchiveEntryPath(data.uniquePath)
-            val metadata = readArchiveEntryMetadataByPath(data.zipTree.source.file)[entryPath]
+            val metadata = data.zipTree.metadataFor(entryPath)
                 ?: throw IllegalArgumentException(
                     "Entry '$entryPath' not found in zip file"
                 )

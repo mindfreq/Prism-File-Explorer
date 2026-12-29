@@ -37,6 +37,7 @@ class SearchManager {
     val searchResults = mutableStateListOf<SearchResult>()
 
     private var searchJob: Job? = null
+    private val generation = SearchGeneration()
     private var uiUpdateJob: Job? = null
     private val editableExtensions = FileMimeType.editableFileType.toSet()
     private val codeExtensions = FileMimeType.codeFileType.toSet()
@@ -56,6 +57,9 @@ class SearchManager {
             return
         }
 
+        val runGeneration = generation.next()
+        val query = searchQuery
+        val options = searchOptions
         searchJob?.cancel()
         uiUpdateJob?.cancel()
         clearResults()
@@ -67,7 +71,7 @@ class SearchManager {
 
         // Start UI update job
         uiUpdateJob = tab.scope.launch {
-            while (isSearching) {
+            while (generation.isCurrent(runGeneration) && isSearching) {
                 delay(uiUpdateInterval)
                 updateUiState()
                 flushPendingResults()
@@ -76,11 +80,11 @@ class SearchManager {
 
         searchJob = tab.scope.launch {
             try {
-                val searchPattern = if (searchOptions.useRegex) {
+                val searchPattern = if (options.useRegex) {
                     try {
                         Pattern.compile(
-                            searchQuery,
-                            if (searchOptions.ignoreCase) Pattern.CASE_INSENSITIVE else 0
+                            query,
+                            if (options.ignoreCase) Pattern.CASE_INSENSITIVE else 0
                         )
                     } catch (_: Exception) {
                         // Invalid regex, fall back to literal search
@@ -89,10 +93,10 @@ class SearchManager {
                 } else null
 
                 if (tab.activeFolder is VirtualFileHolder) {
-                    searchInList(tab.activeFolderContent, searchPattern)
+                    searchInList(tab.activeFolderContent, searchPattern, runGeneration, query, options)
                 } else {
                     internalProgress = -1f
-                    searchInFolder(tab.activeFolder, searchPattern)
+                    searchInFolder(tab.activeFolder, searchPattern, runGeneration, query, options)
                 }
 
                 internalProgress = 1f
@@ -105,11 +109,14 @@ class SearchManager {
                 logger.logError(e)
                 globalClass.showMsg(globalClass.getString(R.string.something_went_wrong))
             } finally {
-                isSearching = false
-                uiUpdateJob?.cancel()
-                updateUiState() // Final cleanup
-                flushPendingResults() // Final flush
-                internalCurrentFile = emptyString
+                // A superseded run must not clear the new run's state.
+                if (generation.isCurrent(runGeneration)) {
+                    isSearching = false
+                    uiUpdateJob?.cancel()
+                    updateUiState() // Final cleanup
+                    flushPendingResults() // Final flush
+                    internalCurrentFile = emptyString
+                }
             }
         }
     }
@@ -148,6 +155,7 @@ class SearchManager {
     }
 
     fun stopSearch() {
+        generation.invalidate()
         searchJob?.cancel()
         uiUpdateJob?.cancel()
         isSearching = false
@@ -173,47 +181,53 @@ class SearchManager {
 
     private suspend fun searchInList(
         content: List<ContentHolder>,
-        searchPattern: Pattern?
+        searchPattern: Pattern?,
+        runGeneration: Int,
+        query: String,
+        options: SearchOptions
     ) {
         val totalItems = content.size
         content.forEachIndexed { index, item ->
-            if (!isSearching) return
+            if (!generation.isCurrent(runGeneration)) return
 
             updateInternalProgress((index + 1).toFloat() / totalItems, item.displayName)
-            searchInItem(item, searchPattern)
+            searchInItem(item, searchPattern, runGeneration, query, options)
 
-            if (getTotalResultsCount() >= searchOptions.maxResults) return
+            if (getTotalResultsCount() >= options.maxResults) return
         }
     }
 
     private suspend fun searchInFolder(
         folder: ContentHolder,
-        searchPattern: Pattern?
+        searchPattern: Pattern?,
+        runGeneration: Int,
+        query: String,
+        options: SearchOptions
     ) {
-        if (!isSearching || !folder.isFolder) return
+        if (!generation.isCurrent(runGeneration) || !folder.isFolder) return
         try {
             var processedItems = 0
 
             suspend fun processFolder(currentFolder: ContentHolder) {
-                if (!isSearching) return
+                if (!generation.isCurrent(runGeneration)) return
 
                 if (currentFolder.isFolder) {
                     try {
                         val folderContent = currentFolder.listContent()
                         for (item in folderContent) {
-                            if (!isSearching) return
+                            if (!generation.isCurrent(runGeneration)) return
 
                             updateInternalProgress(-1f, item.displayName)
                             processedItems++
 
                             if (item.isFolder) {
-                                searchInItem(item, searchPattern)
+                                searchInItem(item, searchPattern, runGeneration, query, options)
                                 processFolder(item)
                             } else {
-                                searchInItem(item, searchPattern)
+                                searchInItem(item, searchPattern, runGeneration, query, options)
                             }
 
-                            if (getTotalResultsCount() >= searchOptions.maxResults) return
+                            if (getTotalResultsCount() >= options.maxResults) return
 
                             // Only yield occasionally to prevent blocking
                             if (processedItems % 50 == 0) {
@@ -238,14 +252,17 @@ class SearchManager {
 
     private suspend fun searchInItem(
         item: ContentHolder,
-        searchPattern: Pattern?
+        searchPattern: Pattern?,
+        runGeneration: Int,
+        query: String,
+        options: SearchOptions
     ) {
-        if (!isSearching) return
+        if (!generation.isCurrent(runGeneration)) return
 
         // Search by extension
-        if (searchOptions.searchByExtension) {
+        if (options.searchByExtension) {
             val extension = item.extension
-            if (extension.isNotEmpty() && matchesQuery(extension, searchPattern)) {
+            if (extension.isNotEmpty() && matchesQuery(extension, searchPattern, query, options)) {
                 addSearchResult(
                     SearchResult(
                         file = item,
@@ -254,7 +271,7 @@ class SearchManager {
                 )
             }
         } else {
-            if (matchesQuery(item.displayName, searchPattern)) {
+            if (matchesQuery(item.displayName, searchPattern, query, options)) {
                 addSearchResult(
                     SearchResult(
                         file = item,
@@ -265,29 +282,32 @@ class SearchManager {
         }
 
         // Search in file content
-        if (searchOptions.searchInFileContent && item.isFile() && isEditableFile(item)) {
-            searchInFileContent(item, searchPattern)
+        if (options.searchInFileContent && item.isFile() && isEditableFile(item)) {
+            searchInFileContent(item, searchPattern, runGeneration, query, options)
         }
     }
 
     private suspend fun searchInFileContent(
         file: ContentHolder,
-        searchPattern: Pattern?
+        searchPattern: Pattern?,
+        runGeneration: Int,
+        query: String,
+        options: SearchOptions
     ) {
-        if (!isSearching || file !is LocalFileHolder) return
+        if (!generation.isCurrent(runGeneration) || file !is LocalFileHolder) return
 
         try {
-            if (!file.isValid() || file.size > searchOptions.maxFileSize) return
+            if (!file.isValid() || file.size > options.maxFileSize) return
 
             withContext(Dispatchers.IO) {
                 BufferedReader(FileReader(file.file)).use { reader ->
                     var lineNumber = 0
                     var line: String?
 
-                    while (reader.readLine().also { line = it } != null && isSearching) {
+                    while (reader.readLine().also { line = it } != null && generation.isCurrent(runGeneration)) {
                         lineNumber++
                         line?.let { currentLine ->
-                            if (matchesQuery(currentLine, searchPattern)) {
+                            if (matchesQuery(currentLine, searchPattern, query, options)) {
                                 addSearchResult(
                                     SearchResult(
                                         file = file,
@@ -314,11 +334,16 @@ class SearchManager {
         }
     }
 
-    private fun matchesQuery(text: String, searchPattern: Pattern?): Boolean {
+    private fun matchesQuery(
+        text: String,
+        searchPattern: Pattern?,
+        query: String,
+        options: SearchOptions
+    ): Boolean {
         return if (searchPattern != null) {
             searchPattern.matcher(text).find()
         } else {
-            text.contains(searchQuery, ignoreCase = searchOptions.ignoreCase)
+            text.contains(query, ignoreCase = options.ignoreCase)
         }
     }
 
@@ -326,4 +351,24 @@ class SearchManager {
         val extension = file.extension
         return extension in editableExtensions || extension in codeExtensions
     }
+}
+/**
+ * Monotonic token identifying the current search run. Cancelling the job
+ * alone was not enough: loops tested the shared isSearching flag, which a
+ * restarted search sets back to true, reviving the old walk with stale
+ * results. Every loop now checks its own generation.
+ */
+internal class SearchGeneration {
+    @Volatile
+    private var current = 0
+
+    @Synchronized
+    fun next(): Int = ++current
+
+    @Synchronized
+    fun invalidate() {
+        current++
+    }
+
+    fun isCurrent(generation: Int): Boolean = generation == current
 }

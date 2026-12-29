@@ -12,7 +12,6 @@ import com.raival.compose.file.explorer.common.ensureParentDirectoriesContained
 import com.raival.compose.file.explorer.common.joinArchivePath
 import com.raival.compose.file.explorer.common.modifyArchiveAtomically
 import com.raival.compose.file.explorer.common.normalizeArchiveEntryPath
-import com.raival.compose.file.explorer.common.readArchiveEntryMetadataByPath
 import com.raival.compose.file.explorer.common.resolveContained
 import com.raival.compose.file.explorer.common.showMsg
 import com.raival.compose.file.explorer.common.toFormattedSize
@@ -210,7 +209,7 @@ class ZipFileHolder(
     suspend fun extractForPreview(): String {
         return try {
             val entryPath = normalizeArchiveEntryPath(node.path)
-            val metadata = readArchiveEntryMetadataByPath(zipTree.source.file)[entryPath]
+            val metadata = zipTree.metadataFor(entryPath)
                 ?: throw IllegalStateException("Entry not found in archive: $entryPath")
             if (metadata.isDirectory || metadata.isSymlink) {
                 throw IllegalStateException("Entry cannot be previewed: $entryPath")

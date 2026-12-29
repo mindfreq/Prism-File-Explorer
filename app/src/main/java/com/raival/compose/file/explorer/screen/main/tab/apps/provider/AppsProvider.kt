@@ -9,33 +9,46 @@ import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.isNot
 import com.raival.compose.file.explorer.screen.main.tab.apps.holder.AppHolder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Date
 
 suspend fun getInstalledApps(context: Context): List<AppHolder> {
     val packageManager = context.packageManager
-    val apps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+    // One bulk query. The old path did a per-app getPackageInfo IPC with
+    // GET_PERMISSIONS for hundreds of apps before first paint, although
+    // permissions are only shown in the info sheet (loaded on demand).
+    val packages = packageManager.getInstalledPackages(0)
 
-    return apps.mapNotNull { appInfo ->
+    return packages.mapNotNull { packageInfo ->
         try {
-            createAppHolder(packageManager, appInfo)
+            val appInfo = packageInfo.applicationInfo ?: return@mapNotNull null
+            createAppHolder(packageManager, appInfo, packageInfo)
         } catch (_: Exception) {
             null // Skip apps that can't be processed
         }
     }
 }
 
+/** Permissions for one app, fetched only when its info sheet asks. */
+suspend fun getAppPermissions(context: Context, packageName: String): List<String> =
+    withContext(Dispatchers.IO) {
+        try {
+            context.packageManager
+                .getPackageInfo(packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions?.toList() ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
 private fun createAppHolder(
     packageManager: PackageManager,
-    appInfo: ApplicationInfo
+    appInfo: ApplicationInfo,
+    packageInfo: android.content.pm.PackageInfo
 ): AppHolder {
-    val packageInfo = packageManager.getPackageInfo(
-        appInfo.packageName,
-        PackageManager.GET_PERMISSIONS or PackageManager.GET_META_DATA
-    )
     val appFile = File(appInfo.sourceDir)
-
-    val permissions = packageInfo.requestedPermissions?.toList() ?: emptyList()
     val category = getCategoryName(appInfo.category)
 
     return AppHolder(
@@ -56,7 +69,6 @@ private fun createAppHolder(
         targetSdkVersion = appInfo.targetSdkVersion,
         minSdkVersion =
             appInfo.minSdkVersion,
-        permissions = permissions,
         category = category,
         dataDir = appInfo.dataDir,
         uid = appInfo.uid,
