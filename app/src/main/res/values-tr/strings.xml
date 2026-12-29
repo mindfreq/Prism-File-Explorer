@@ -5,7 +5,7 @@
     <string name="internal_storage">"Dahili Depolama"</string>
     <string name="storage_permission_required">"Depolama için erişim izni gereklidir"</string>
     <string name="title_activity_text_editor">"Metin Düzenleyici Ekranı"</string>
-    <string name="main_activity_title">"Prisma Files"</string>
+    <string name="main_activity_title">Prisma Files</string>
     <string name="jump_to_path">"Yola git"</string>
     <string name="destination_path">"Hedef yol"</string>
     <string name="open">"Aç"</string>
@@ -448,5 +448,5 @@
     <string name="no_files_received">Hiç dosya alınmadı</string>
     <string name="unknown_file">Bilinmeyen dosya</string>
     <string name="shared_files_count">%d paylaşılan dosya</string>
-    <string name="apk_read_only">APK dosyaları Prism\'de salt okunurdur. İçeriği çıkarın, düzenleyin ve APK\'yi bir imzalama aracıyla yeniden oluşturun.</string>
+    <string name="apk_read_only">APK dosyaları Prisma Files\'da salt okunurdur. İçeriği çıkarın, düzenleyin ve APK\'yi bir imzalama aracıyla yeniden oluşturun.</string>
 </resources>

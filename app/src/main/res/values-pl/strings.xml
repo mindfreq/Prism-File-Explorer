@@ -4,7 +4,7 @@
     <string name="internal_storage">Pamięć wewnętrzna</string>
     <string name="storage_permission_required">Wymagane jest zezwolenie na dostęp do pamięci</string>
     <string name="title_activity_text_editor">EdytorTekstuActivity</string>
-    <string name="main_activity_title">Prism Eksplorator Plików</string>
+    <string name="main_activity_title">Prisma Files</string>
     <string name="jump_to_path">Przejdź do ścieżki</string>
     <string name="destination_path">Ścieżka docelowa</string>
     <string name="open">Otwórz</string>
@@ -447,5 +447,5 @@
     <string name="no_files_received">Nie otrzymano plików</string>
     <string name="unknown_file">Nieznany plik</string>
     <string name="shared_files_count">%d udostępnionych plików</string>
-    <string name="apk_read_only">Pliki APK są w Prism tylko do odczytu. Wyodrębnij zawartość, edytuj ją i odbuduj APK narzędziem do podpisywania.</string>
+    <string name="apk_read_only">Pliki APK są w Prisma Files tylko do odczytu. Wyodrębnij zawartość, edytuj ją i odbuduj APK narzędziem do podpisywania.</string>
 </resources>

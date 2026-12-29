@@ -4,7 +4,7 @@
     <string name="internal_storage">Almacenamiento Interno</string>
     <string name="storage_permission_required">Se requiere permiso de acceso al almacenamiento</string>
     <string name="title_activity_text_editor">Actividad Editor de Texto</string>
-    <string name="main_activity_title">Explorador de Archivos Prism</string>
+    <string name="main_activity_title">Prisma Files</string>
     <string name="jump_to_path">Ir a ruta</string>
     <string name="destination_path">Ruta de destino</string>
     <string name="open">Abrir</string>
@@ -447,5 +447,5 @@
     <string name="no_files_received">No se recibieron archivos</string>
     <string name="unknown_file">Archivo desconocido</string>
     <string name="shared_files_count">%d archivos compartidos</string>
-    <string name="apk_read_only">Los archivos APK son de solo lectura en Prism. Extrae el contenido, edítalo y reconstruye el APK con una herramienta de firma.</string>
+    <string name="apk_read_only">Los archivos APK son de solo lectura en Prisma Files. Extrae el contenido, edítalo y reconstruye el APK con una herramienta de firma.</string>
 </resources>

@@ -8,6 +8,8 @@ plugins {
 android {
     namespace = "com.raival.compose.file.explorer"
     compileSdk = 36
+    // Pinned for reproducible builds (F-Droid): exact build-tools version.
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "io.github.mindfreq.prismafiles"
@@ -31,6 +33,11 @@ android {
                 keyAlias = System.getenv("PRISM_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "prism"
                 keyPassword = System.getenv("PRISM_KEY_PASSWORD")
             }
+            // v2/v3 only: reproducible-build signature copying (F-Droid)
+            // verifies the whole APK, which v1 JAR signing does not cover.
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

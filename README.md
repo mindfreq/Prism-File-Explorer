@@ -127,8 +127,8 @@ The app does request broad storage access, because managing all your files is it
 
 ### Prerequisites
 
-- **JDK**: 17 or higher
-- **Android SDK**: API level 34+
+- **JDK**: 21 (as used by CI)
+- **Android SDK**: API level 36 (compileSdk/targetSdk 36)
 - **Git**: For cloning the repository
 
 ### Build Instructions

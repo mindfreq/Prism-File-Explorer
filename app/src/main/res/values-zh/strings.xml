@@ -447,5 +447,5 @@
     <string name="no_files_received">未收到文件</string>
     <string name="unknown_file">未知文件</string>
     <string name="shared_files_count">%d 个共享文件</string>
-    <string name="apk_read_only">APK 文件在 Prism 中为只读。提取内容、编辑后，使用签名工具重新构建 APK。</string>
+    <string name="apk_read_only">APK 文件在 Prisma Files 中为只读。提取内容、编辑后，使用签名工具重新构建 APK。</string>
 </resources>

@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Folder silhouette with the prism triangle cut out (even-odd). -->
+    <group
+        android:scaleX="0.18902"
+        android:scaleY="0.18902"
+        android:translateX="5.61"
+        android:translateY="3.16">
+        <path
+            android:fillColor="#FF000000"
+            android:fillType="evenOdd"
+            android:pathData="M92,392 L92,170 a24,24 0 0,1 24,-24 h98 l26,36 h146 a34,34 0 0,1 34,34 v142 a34,34 0 0,1 -34,34 H126 a34,34 0 0,1 -34,-34 z M256,228 L336,356 L176,356 Z" />
+    </group>
+</vector>
