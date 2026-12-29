@@ -25,10 +25,6 @@ on:
       - 'settings.gradle.kts'
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release tag (leave empty to use v<versionName>, e.g. v1.3.3)'
-        required: false
-        type: string
       release_notes:
         description: 'Release notes (optional)'
         required: false
@@ -171,7 +167,6 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ inputs.version }}
           INPUT_NOTES: ${{ inputs.release_notes }}
         run: |
           set -euo pipefail
@@ -180,7 +175,7 @@ jobs:
             exit 1
           fi
           version_name=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
-          tag="${INPUT_VERSION:-v$version_name}"
+          tag="v$version_name"
           version="${tag#v}"
           apk=$(ls app/build/outputs/apk/release/*.apk | head -1)
           if [[ "$apk" == *unsigned* ]]; then
