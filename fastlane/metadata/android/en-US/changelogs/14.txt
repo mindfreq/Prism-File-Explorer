@@ -1,0 +1,1 @@
+Prisma Files 1.4.0: new name, new icon, and new application ID (io.github.mindfreq.prismafiles) as a maintained fork of Prism File Explorer. This installs as a fresh app; export settings from the old app and import them here. Also includes the main-UI file picker and performance improvements.

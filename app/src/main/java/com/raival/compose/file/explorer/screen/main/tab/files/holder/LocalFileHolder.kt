@@ -358,7 +358,7 @@ class LocalFileHolder(val file: File) : ContentHolder() {
     private fun createUriOrNull(): Uri? = try {
         FileProvider.getUriForFile(
             globalClass,
-            "com.raival.compose.file.explorer.provider",
+            globalClass.packageName + ".provider",
             file
         )
     } catch (e: IllegalArgumentException) {

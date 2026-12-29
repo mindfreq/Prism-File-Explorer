@@ -1,11 +1,11 @@
 > [!NOTE]
-> This is a maintained fork of the original [Raival-e/Prism-File-Explorer](https://github.com/Raival-e/Prism-File-Explorer), which is no longer actively maintained. All credit for the original app goes to Raival-e. Please direct issues and pull requests for this fork here.
+> Prisma Files is a maintained fork of the original [Prism File Explorer](https://github.com/Raival-e/Prism-File-Explorer) by Raival-e, which is no longer actively maintained. All credit for the original app goes to Raival-e. Please direct issues and pull requests for this fork here.
 
 <div align="center">
 
-<img src="assets/app_icon.png" width="120" alt="Prism File Explorer Logo"/>
+<img src="assets/app_icon.png" width="120" alt="Prisma Files Logo"/>
 
-# Prism File Explorer
+# Prisma Files
 
 [![Platform](https://img.shields.io/badge/Platform-Android-brightgreen.svg?logo=android)](https://www.android.com/)
 [![License](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
@@ -28,6 +28,8 @@
 - **Works fully offline.** Your files and the app's own data stay on your device; nothing is sent anywhere.
 
 The app does request broad storage access, because managing all your files is its job. That permission is used only to browse and operate on files you choose to manage.
+
+> **Coming from Prism File Explorer?** Prisma Files uses a new application ID (`io.github.mindfreq.prismafiles`), so it installs as a fresh app and cannot update the old one in place. Export your settings in the old app and import them in Prisma Files to carry your preferences over.
 
 ---
 
@@ -167,8 +169,8 @@ The app does request broad storage access, because managing all your files is it
 This project is licensed under the **GNU General Public License v3.0**.
 
 ```
-Prism File Explorer - A modern Android file manager
-Copyright (C) 2024 Raival-e
+Prisma Files - A modern Android file manager
+Fork of Prism File Explorer, Copyright (C) 2024 Raival-e
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU General Public License as published by

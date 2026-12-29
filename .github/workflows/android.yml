@@ -150,14 +150,14 @@ jobs:
       - name: Upload signed Release APK for testing
         uses: actions/upload-artifact@v4
         with:
-          name: prism-v${{ env.PRISM_VERSION }}-release-apk
+          name: prisma-files-v${{ env.PRISM_VERSION }}-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
       - name: Upload R8 mapping
         uses: actions/upload-artifact@v4
         with:
-          name: prism-r8-mapping
+          name: prisma-files-r8-mapping
           path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
       # Manual runs only: publish a GitHub Release with the signed APK.
@@ -183,13 +183,13 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/release-assets"
-          cp "$apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk"
-          (cd "$RUNNER_TEMP/release-assets" && sha256sum "prism-v$version.apk" > "prism-v$version.apk.sha256")
-          notes="${INPUT_NOTES:-Prism File Explorer $tag}"
+          cp "$apk" "$RUNNER_TEMP/release-assets/prisma-files-v$version.apk"
+          (cd "$RUNNER_TEMP/release-assets" && sha256sum "prisma-files-v$version.apk" > "prisma-files-v$version.apk.sha256")
+          notes="${INPUT_NOTES:-Prisma Files $tag}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "$RUNNER_TEMP/release-assets/prism-v$version.apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk.sha256" --clobber
+            gh release upload "$tag" "$RUNNER_TEMP/release-assets/prisma-files-v$version.apk" "$RUNNER_TEMP/release-assets/prisma-files-v$version.apk.sha256" --clobber
           else
-            gh release create "$tag" "$RUNNER_TEMP/release-assets/prism-v$version.apk" "$RUNNER_TEMP/release-assets/prism-v$version.apk.sha256" --title "Prism File Explorer $tag" --notes "$notes"
+            gh release create "$tag" "$RUNNER_TEMP/release-assets/prisma-files-v$version.apk" "$RUNNER_TEMP/release-assets/prisma-files-v$version.apk.sha256" --title "Prisma Files $tag" --notes "$notes"
           fi
 
 # CI: lint/test/build on push; signed GitHub Release only on manual workflow_dispatch.

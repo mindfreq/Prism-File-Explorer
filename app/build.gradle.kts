@@ -10,11 +10,11 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.raival.compose.file.explorer"
+        applicationId = "io.github.mindfreq.prismafiles"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.3.5"
+        versionCode = 14
+        versionName = "1.4.0"
     }
 
     dependenciesInfo {
@@ -93,13 +93,11 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.icons.extended)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.ui.tooling.preview.android)
 
     // Other Jetpack & Android Libraries
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
-    implementation(libs.androidx.media3.ui.compose)
     implementation(libs.androidx.palette.ktx)
 
     // Sora Code Editor

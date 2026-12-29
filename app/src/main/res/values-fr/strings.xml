@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Prism Explorateur de Fichiers</string>
+    <string name="app_name">Prisma Files</string>
     <string name="root_dir">Racine</string>
     <string name="internal_storage">Stockage interne</string>
     <string name="storage_permission_required">La permission d\'accès au stockage est requise</string>

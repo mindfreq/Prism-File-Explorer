@@ -1,1 +1,1 @@
-full-featured and lightweight file managing app
+Lightweight offline file manager, no ads or tracking
