@@ -108,7 +108,8 @@ class PrismDocumentsProvider : DocumentsProvider() {
                     Root.COLUMN_TITLE to root.title,
                     Root.COLUMN_FLAGS to flags,
                     Root.COLUMN_ICON to R.mipmap.ic_launcher,
-                    Root.COLUMN_SUMMARY to if (hasAccess) null else PERMISSION_SUMMARY,
+                    Root.COLUMN_SUMMARY to
+                        if (hasAccess) root.summary else PERMISSION_SUMMARY,
                     Root.COLUMN_AVAILABLE_BYTES to
                         if (hasAccess) root.dir.usableSpace else null,
                     Root.COLUMN_MIME_TYPES to "*/*"
@@ -402,8 +403,11 @@ class PrismDocumentsProvider : DocumentsProvider() {
                 Document.COLUMN_SIZE to if (file.isFile) file.length() else null,
                 Document.COLUMN_LAST_MODIFIED to
                     file.lastModified().takeIf { it > 0L },
-                Document.COLUMN_SUMMARY to
-                    if (resolved.isRoot && !hasAccess) PERMISSION_SUMMARY else null,
+                Document.COLUMN_SUMMARY to when {
+                    !resolved.isRoot -> null
+                    hasAccess -> resolved.root.summary
+                    else -> PERMISSION_SUMMARY
+                },
                 Document.COLUMN_ICON to null
             )
         )

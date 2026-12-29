@@ -17,6 +17,8 @@ import java.io.IOException
 data class StorageRoot(
     val id: String,
     val title: String,
+    /** Shown under [title] in the system picker (Root.COLUMN_SUMMARY). */
+    val summary: String,
     val dir: File,
     val isPrimary: Boolean,
     val isRemovable: Boolean
@@ -70,7 +72,11 @@ object StorageRoots {
         result.add(
             StorageRoot(
                 id = PRIMARY_ROOT_ID,
-                title = context.getString(R.string.internal_storage),
+                // Named after the app, like other file managers' roots, so
+                // users recognise whose root this is in DocumentsUI; the
+                // volume itself is the summary line underneath.
+                title = context.getString(R.string.app_name),
+                summary = context.getString(R.string.internal_storage),
                 dir = primaryDir,
                 isPrimary = true,
                 isRemovable = false
@@ -111,6 +117,7 @@ object StorageRoots {
                 StorageRoot(
                     id = removableRootId(volumeDir.name, canonicalPath),
                     title = title,
+                    summary = context.getString(R.string.app_name),
                     dir = volumeDir,
                     isPrimary = false,
                     isRemovable = isRemovable
