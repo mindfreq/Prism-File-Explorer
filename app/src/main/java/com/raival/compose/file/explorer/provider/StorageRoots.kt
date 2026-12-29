@@ -13,11 +13,11 @@ import com.raival.compose.file.explorer.R
 import java.io.File
 import java.io.IOException
 
-/** One storage volume exposed as a DocumentsProvider root / picker start. */
+/** One storage volume the picker can start from. */
 data class StorageRoot(
     val id: String,
     val title: String,
-    /** Shown under [title] in the system picker (Root.COLUMN_SUMMARY). */
+    /** Short volume description, e.g. "Internal Storage". */
     val summary: String,
     val dir: File,
     val isPrimary: Boolean,
@@ -25,10 +25,10 @@ data class StorageRoot(
 )
 
 /**
- * Shared Android-side helpers for [PrismDocumentsProvider] and the
- * GET_CONTENT picker: which volumes exist, whether the app currently has
- * storage access, and extension-based MIME lookup. No new permissions are
- * involved; everything here reads state the app already declares.
+ * Shared Android-side helpers for the file picker activity: which volumes
+ * exist, whether the app currently has storage access, and
+ * extension-based MIME lookup. No new permissions are involved; everything
+ * here reads state the app already declares.
  */
 object StorageRoots {
 
@@ -60,9 +60,6 @@ object StorageRoots {
      * `StorageVolume.getDirectory()` (API 30+). Labels/removability come
      * from [StorageManager] when available.
      *
-     * This is called on every provider request rather than cached, so a
-     * volume mounted/unmounted between calls is picked up and document IDs
-     * for a vanished volume simply stop resolving.
      */
     fun roots(context: Context): List<StorageRoot> {
         val result = mutableListOf<StorageRoot>()
@@ -72,9 +69,6 @@ object StorageRoots {
         result.add(
             StorageRoot(
                 id = PRIMARY_ROOT_ID,
-                // Named after the app, like other file managers' roots, so
-                // users recognise whose root this is in DocumentsUI; the
-                // volume itself is the summary line underneath.
                 title = context.getString(R.string.app_name),
                 summary = context.getString(R.string.internal_storage),
                 dir = primaryDir,
@@ -152,4 +146,41 @@ object StorageRoots {
     } catch (_: IOException) {
         null
     }
+}
+
+const val PRIMARY_ROOT_ID: String = "primary"
+
+/** Stable ID for a removable volume, disambiguated by a path hash. */
+fun removableRootId(directoryName: String, canonicalPath: String): String {
+    val sanitized = directoryName
+        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        .trim('_', '.')
+        .ifEmpty { "volume" }
+    val hash = canonicalPath.hashCode().toUInt().toString(16)
+    return "removable-$sanitized-$hash"
+}
+
+/**
+ * Segment-aware containment check on canonical paths, so a prefix sibling
+ * such as `/storage/emulated/0-backup` is not "inside"
+ * `/storage/emulated/0`. The picker uses it to keep navigation inside the
+ * chosen volume (symlinks escaping the volume are hidden).
+ */
+fun isCanonicalPathContained(rootCanonicalPath: String, candidateCanonicalPath: String): Boolean {
+    if (rootCanonicalPath == "/") return candidateCanonicalPath.startsWith("/")
+    val root = rootCanonicalPath.trimEnd('/')
+    if (root.isEmpty()) return false
+    return candidateCanonicalPath == root ||
+        candidateCanonicalPath.startsWith("$root/")
+}
+
+/**
+ * Validates a single file name for CREATE_DOCUMENT: one path segment, not
+ * `.`/`..`, no `/` or NUL. Returns the trimmed name or null.
+ */
+fun validateDocumentDisplayName(displayName: String?): String? {
+    val name = displayName?.trim().orEmpty()
+    if (name.isEmpty() || name == "." || name == "..") return null
+    if (name.contains('/') || name.contains('\u0000')) return null
+    return name
 }

@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -78,6 +80,7 @@ import com.raival.compose.file.explorer.provider.StorageRoots
 import com.raival.compose.file.explorer.provider.effectiveMimeFilters
 import com.raival.compose.file.explorer.provider.isCanonicalPathContained
 import com.raival.compose.file.explorer.provider.mimeMatchesAnyFilter
+import com.raival.compose.file.explorer.provider.validateDocumentDisplayName
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewConfigs
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewType
@@ -92,13 +95,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * GET_CONTENT file picker, so Prism appears in other apps' upload choosers
- * alongside the system Files app (the DocumentsProvider covers
- * OPEN_DOCUMENT/CREATE_DOCUMENT; some apps still ask for GET_CONTENT).
- * DocumentsUI also reaches this activity through the external-link arrow
- * next to Prism's root, so it must look like Prism, not a bare list: it
- * reuses the main browser's holders, sorting/view preferences, file icons
- * and bounded thumbnails, breadcrumb bar and item layout. It deliberately
+ * File picker for GET_CONTENT, OPEN_DOCUMENT and CREATE_DOCUMENT, the
+ * Prism has no DocumentsProvider, so in
+ * DocumentsUI it is a plain app row and tapping its name (or the arrow)
+ * opens this activity, which looks like Prism's own browsing — it reuses
+ * the main browser's holders, sorting/view preferences, file icons and
+ * bounded thumbnails, breadcrumb bar and item layout. It deliberately
  * does not embed FilesTab itself, whose selection, dialogs, tasks and
  * open-file actions would all need picker-mode guards.
  *
@@ -107,11 +109,17 @@ import kotlinx.coroutines.withContext
  * root cancels. Files not matching the intent's type / `EXTRA_MIME_TYPES`
  * are hidden (folders always show). With `EXTRA_ALLOW_MULTIPLE`, tapping
  * or long-pressing a file toggles its checkbox and Done returns the
- * selection; otherwise tapping a file returns it immediately. Results are
- * `content://` URIs from the existing FileProvider authority
- * (`<package>.provider`, whose `root-path` entry covers shared storage),
- * returned in both `data` and `ClipData` with
- * [Intent.FLAG_GRANT_READ_URI_PERMISSION].
+ * selection; otherwise tapping a file returns it immediately.
+ *
+ * CREATE_DOCUMENT shows a name field (seeded from `EXTRA_TITLE`) and a
+ * Save button; tapping an existing file asks to replace it. The file is
+ * not created here: the result is a FileProvider
+ * `content://` URI for the chosen path with read+write+persistable
+ * grants, and the requesting app creates/truncates it when it opens the
+ * output stream. OPEN_DOCUMENT results get read+write+persistable
+ * grants; GET_CONTENT is read-only. Results are returned in both `data`
+ * and `ClipData`. OPEN_DOCUMENT_TREE is not supported (it needs a
+ * DocumentsProvider).
  *
  * Permission handling reuses [BaseActivity.checkPermissions]: without
  * storage access the existing grant screen shows, and skipping it (or
@@ -137,8 +145,19 @@ class FilePickerActivity : BaseActivity() {
             intentType = sourceIntent?.type,
             extraMimeTypes = sourceIntent?.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)
         )
-        val allowMultiple =
-            sourceIntent?.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false) ?: false
+        val createMode = sourceIntent?.action == Intent.ACTION_CREATE_DOCUMENT
+        // GET_CONTENT is read-only; OPEN_DOCUMENT/CREATE_DOCUMENT may write.
+        val readOnly = sourceIntent?.action == Intent.ACTION_GET_CONTENT
+        val allowMultiple = !createMode &&
+            (sourceIntent?.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false) ?: false)
+        val initialFileName = if (createMode) {
+            validateDocumentDisplayName(
+                sourceIntent?.getStringExtra(Intent.EXTRA_TITLE)
+            ) ?: StorageRoots.extensionForMimeType(sourceIntent?.type)
+                ?.let { "file.$it" } ?: "file"
+        } else {
+            emptyString
+        }
         val roots = StorageRoots.roots(this)
         val hasAccess = StorageRoots.hasStorageAccess(this)
 
@@ -155,7 +174,10 @@ class FilePickerActivity : BaseActivity() {
                             roots = roots,
                             mimeFilters = mimeFilters,
                             allowMultiple = allowMultiple,
-                            onPick = { files -> returnFiles(files) },
+                            createMode = createMode,
+                            initialFileName = initialFileName,
+                            onPick = { files -> returnFiles(files, readOnly) },
+                            onCreate = { file -> returnFiles(listOf(file), readOnly) },
                             onCancel = { cancelAndFinish() }
                         )
                     }
@@ -164,8 +186,10 @@ class FilePickerActivity : BaseActivity() {
         }
     }
 
-    private fun returnFiles(files: List<File>) {
-        val picked = files.filter { it.isFile }
+    private fun returnFiles(files: List<File>, readOnly: Boolean) {
+        // CREATE_DOCUMENT targets may not exist yet; the requesting app
+        // creates the file through the granted URI.
+        val picked = files.filter { it.isFile || !it.exists() }
         if (picked.isEmpty()) {
             cancelAndFinish()
             return
@@ -181,7 +205,10 @@ class FilePickerActivity : BaseActivity() {
                         addItem(ClipData.Item(uri))
                     }
                 }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            if (!readOnly) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            addFlags(flags)
         }
         setResult(RESULT_OK, result)
         finish()
@@ -218,7 +245,10 @@ private fun FilePickerContent(
     roots: List<StorageRoot>,
     mimeFilters: List<String>,
     allowMultiple: Boolean,
+    createMode: Boolean,
+    initialFileName: String,
     onPick: (List<File>) -> Unit,
+    onCreate: (File) -> Unit,
     onCancel: () -> Unit
 ) {
     var root by remember { mutableStateOf(roots.first()) }
@@ -228,6 +258,8 @@ private fun FilePickerContent(
     var searchQuery by remember { mutableStateOf(emptyString) }
     var searchVisible by remember { mutableStateOf(false) }
     val selectedPaths = remember { mutableStateListOf<String>() }
+    var createFileName by remember { mutableStateOf(initialFileName) }
+    var replaceTarget by remember { mutableStateOf<File?>(null) }
 
     // The folder's own view config (list/grid, columns, item size), read
     // from the in-memory preferences snapshot — no per-item DataStore.
@@ -360,7 +392,14 @@ private fun FilePickerContent(
                     allowMultiple = allowMultiple,
                     selectedPaths = selectedPaths,
                     onOpenFolder = { navigateTo(it.file) },
-                    onPickFile = { onPick(listOf(it.file)) },
+                    onPickFile = {
+                        if (createMode) {
+                            createFileName = it.file.name
+                            replaceTarget = it.file
+                        } else {
+                            onPick(listOf(it.file))
+                        }
+                    },
                     onToggleFile = { toggleSelection(selectedPaths, it.file) }
                 )
             }
@@ -379,7 +418,40 @@ private fun FilePickerContent(
             }
         }
 
-        if (allowMultiple) {
+        if (createMode) {
+            HorizontalDivider(thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = createFileName,
+                    onValueChange = { createFileName = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Button(
+                    onClick = {
+                        val name = validateDocumentDisplayName(createFileName)
+                        if (name != null) {
+                            val target = File(currentDir, name)
+                            if (target.exists()) {
+                                replaceTarget = target
+                            } else {
+                                onCreate(target)
+                            }
+                        }
+                    },
+                    enabled = validateDocumentDisplayName(createFileName) != null
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            }
+        } else if (allowMultiple) {
             HorizontalDivider(thickness = 1.dp)
             Row(
                 modifier = Modifier
@@ -412,6 +484,27 @@ private fun FilePickerContent(
                 }
             }
         }
+    }
+
+    replaceTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { replaceTarget = null },
+            title = { Text(stringResource(R.string.replace)) },
+            text = { Text(target.name) },
+            confirmButton = {
+                TextButton(onClick = {
+                    replaceTarget = null
+                    onCreate(target)
+                }) {
+                    Text(stringResource(R.string.replace))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { replaceTarget = null }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }
 

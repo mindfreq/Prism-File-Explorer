@@ -2,7 +2,7 @@ package com.raival.compose.file.explorer.provider
 
 /**
  * Pure (JVM-only) MIME-type filtering for the upload picker, shared by
- * [PrismDocumentsProvider] and the GET_CONTENT picker activity. Kept free of
+ * the file picker activity. Kept free of
  * Android types (no `MimeTypeMap`) so it can be unit tested on the host JVM;
  * the Android side only supplies the extension-to-MIME lookup.
  */

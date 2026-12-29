@@ -179,25 +179,29 @@
             android:label="@string/app_name"
             android:theme="@style/Theme.FileExplorer"
             android:windowSoftInputMode="adjustResize">
+            <!-- No DocumentsProvider root, so in
+                 DocumentsUI Prism is a plain app row and tapping its name
+                 opens this picker. OPEN_DOCUMENT_TREE is not declared:
+                 it is unusable without a DocumentsProvider. -->
             <intent-filter>
                 <action android:name="android.intent.action.GET_CONTENT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.OPENABLE" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-        </activity>
-
-        <provider
-            android:name=".provider.PrismDocumentsProvider"
-            android:authorities="com.raival.compose.file.explorer.documents"
-            android:exported="true"
-            android:grantUriPermissions="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.MANAGE_DOCUMENTS">
             <intent-filter>
-                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
             </intent-filter>
-        </provider>
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
 
         <provider
             android:name="androidx.core.content.FileProvider"
