@@ -29,8 +29,6 @@
 
 The app does request broad storage access, because managing all your files is its job. That permission is used only to browse and operate on files you choose to manage.
 
-> **Coming from Prism File Explorer?** Prisma Files uses a new application ID (`io.github.mindfreq.prismafiles`), so it installs as a fresh app and cannot update the old one in place. Export your settings in the old app and import them in Prisma Files to carry your preferences over.
-
 ---
 
 ## 📱 Screenshots
