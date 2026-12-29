@@ -35,8 +35,28 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.raival.compose.file.explorer.PickRequest
+import com.raival.compose.file.explorer.common.emptyString
+import com.raival.compose.file.explorer.provider.StorageRoots
+import com.raival.compose.file.explorer.provider.effectiveMimeFilters
+import com.raival.compose.file.explorer.provider.validateDocumentDisplayName
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.base.BaseActivity
@@ -70,7 +90,70 @@ class MainActivity : BaseActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (isPickIntent(intent)) {
+            // Default outcome; only a successful pick replaces this.
+            setResult(RESULT_CANCELED)
+            globalClass.pickRequest = parsePickRequest(intent)
+            globalClass.pickResultHandler = { files -> returnPickResult(files) }
+        }
         checkPermissions()
+    }
+
+    private fun isPickIntent(intent: Intent?): Boolean =
+        intent?.action == Intent.ACTION_GET_CONTENT ||
+            intent?.action == Intent.ACTION_OPEN_DOCUMENT ||
+            intent?.action == Intent.ACTION_CREATE_DOCUMENT
+
+    private fun parsePickRequest(intent: Intent): PickRequest {
+        val createMode = intent.action == Intent.ACTION_CREATE_DOCUMENT
+        return PickRequest(
+            createMode = createMode,
+            // GET_CONTENT is read-only; OPEN/CREATE may write.
+            readOnly = intent.action == Intent.ACTION_GET_CONTENT,
+            allowMultiple = !createMode &&
+                intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false),
+            mimeFilters = effectiveMimeFilters(
+                intentType = intent.type,
+                extraMimeTypes = intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)
+            ),
+            initialFileName = if (createMode) {
+                validateDocumentDisplayName(intent.getStringExtra(Intent.EXTRA_TITLE))
+                    ?: StorageRoots.extensionForMimeType(intent.type)
+                        ?.let { "file.$it" } ?: "file"
+            } else {
+                emptyString
+            }
+        )
+    }
+
+    private fun returnPickResult(files: List<File>) {
+        val readOnly = intent?.action == Intent.ACTION_GET_CONTENT
+        // CREATE_DOCUMENT targets may not exist yet; the requesting app
+        // creates the file through the granted URI.
+        val picked = files.filter { it.isFile || !it.exists() }
+        if (picked.isEmpty()) {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
+        val uris = picked.map { file ->
+            FileProvider.getUriForFile(this, "$packageName.provider", file)
+        }
+        val result = Intent().apply {
+            setDataAndType(uris.first(), StorageRoots.mimeTypeForFile(picked.first()))
+            clipData = ClipData.newUri(contentResolver, "Selected files", uris.first())
+                .apply {
+                    for (uri in uris.drop(1)) {
+                        addItem(ClipData.Item(uri))
+                    }
+                }
+            var flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            if (!readOnly) flags = flags or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            addFlags(flags)
+        }
+        setResult(RESULT_OK, result)
+        finish()
     }
 
     override fun onPermissionGranted() {
@@ -85,7 +168,11 @@ class MainActivity : BaseActivity() {
                     BackHandler {
                         coroutineScope.launch {
                             if (mainActivityManager.canExit()) {
-                                if (!globalClass.preferencesManager.confirmBeforeAppClose || backPressedOnce) {
+                                if (globalClass.pickRequest != null) {
+                                    globalClass.cancelPick()
+                                    setResult(RESULT_CANCELED)
+                                    finish()
+                                } else if (!globalClass.preferencesManager.confirmBeforeAppClose || backPressedOnce) {
                                     finish()
                                 } else {
                                     backPressedOnce = true
@@ -167,6 +254,7 @@ class MainActivity : BaseActivity() {
                             onAddNewTab = { mainActivityManager.addTabAndSelect(HomeTab()) },
                         )
                         TabsPager(mainActivityState)
+                        PickBar(mainActivityState)
                     }
                 }
             }
@@ -340,8 +428,115 @@ class MainActivity : BaseActivity() {
     }
 
     override fun onDestroy() {
+        if (isPickIntent(intent)) {
+            globalClass.cancelPick()
+        }
         super.onDestroy()
         globalClass.cleanOnExitDir()
+    }
+
+    /**
+     * Pick-mode affordance under the tabs: the main UI is unchanged, this
+     * bar only confirms the selection (multiple) or the file to create.
+     */
+    @Composable
+    fun PickBar(state: MainActivityState) {
+        val pick = globalClass.pickRequest ?: return
+        val activeTab = state.tabs.getOrNull(state.selectedTabIndex) as? FilesTab
+        val selectedFiles = state.tabs.filterIsInstance<FilesTab>()
+            .flatMap { it.selectedFiles.values }
+            .filterIsInstance<LocalFileHolder>()
+            .filter { it.isFile() }
+            .map { it.file }
+            .distinctBy { it.absolutePath }
+
+        HorizontalDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (pick.createMode) {
+                OutlinedTextField(
+                    value = pick.createFileName,
+                    onValueChange = { pick.createFileName = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val name = validateDocumentDisplayName(pick.createFileName)
+                        val folder = (activeTab?.activeFolder as? LocalFileHolder)?.file
+                        if (name != null && folder != null) {
+                            val target = File(folder, name)
+                            if (target.exists()) {
+                                pick.replaceTarget = target
+                            } else {
+                                globalClass.completePick(listOf(target))
+                            }
+                        }
+                    },
+                    enabled = activeTab?.activeFolder is LocalFileHolder &&
+                        validateDocumentDisplayName(pick.createFileName) != null
+                ) {
+                    Text(stringResource(R.string.save))
+                }
+            } else {
+                Text(
+                    text = if (selectedFiles.isEmpty()) {
+                        stringResource(R.string.app_name)
+                    } else {
+                        "${selectedFiles.size} ${stringResource(R.string.selected)}"
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    globalClass.cancelPick()
+                    setResult(RESULT_CANCELED)
+                    finish()
+                }) {
+                    Text(stringResource(R.string.cancel))
+                }
+                if (pick.allowMultiple) {
+                    Button(
+                        onClick = { globalClass.completePick(selectedFiles) },
+                        enabled = selectedFiles.isNotEmpty()
+                    ) {
+                        Text(
+                            if (selectedFiles.isEmpty()) {
+                                stringResource(R.string.done)
+                            } else {
+                                "${stringResource(R.string.done)} (${selectedFiles.size})"
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        pick.replaceTarget?.let { target ->
+            AlertDialog(
+                onDismissRequest = { pick.replaceTarget = null },
+                title = { Text(stringResource(R.string.replace)) },
+                text = { Text(target.name) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pick.replaceTarget = null
+                        globalClass.completePick(listOf(target))
+                    }) {
+                        Text(stringResource(R.string.replace))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pick.replaceTarget = null }) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                }
+            )
+        }
     }
 
     private fun hasIntent(): Boolean {

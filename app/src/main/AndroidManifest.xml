@@ -167,22 +167,10 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
             </intent-filter>
-        </activity>
-
-        <service
-            android:name=".screen.main.tab.files.service.ContentOperationService"
-            android:foregroundServiceType="dataSync" />
-
-        <activity
-            android:name=".screen.picker.FilePickerActivity"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:theme="@style/Theme.FileExplorer"
-            android:windowSoftInputMode="adjustResize">
-            <!-- No DocumentsProvider root, so in
+            <!-- Pick mode in the main UI: no DocumentsProvider root, so in
                  DocumentsUI Prism is a plain app row and tapping its name
-                 opens this picker. OPEN_DOCUMENT_TREE is not declared:
-                 it is unusable without a DocumentsProvider. -->
+                 opens the main UI in pick mode. OPEN_DOCUMENT_TREE is not
+                 declared: it is unusable without a DocumentsProvider. -->
             <intent-filter>
                 <action android:name="android.intent.action.GET_CONTENT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -202,6 +190,11 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".screen.main.tab.files.service.ContentOperationService"
+            android:foregroundServiceType="dataSync" />
+
 
         <provider
             android:name="androidx.core.content.FileProvider"

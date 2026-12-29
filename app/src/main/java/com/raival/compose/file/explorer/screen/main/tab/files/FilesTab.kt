@@ -251,6 +251,11 @@ class FilesTab(
     }
 
     fun openFile(context: Context, item: ContentHolder) {
+        val pick = globalClass.pickRequest
+        if (pick != null) {
+            handlePickTap(item, pick)
+            return
+        }
         if (item is LocalFileHolder && item.isApk()) {
             toggleApkDialog(item)
         } else {
@@ -260,6 +265,41 @@ class FilesTab(
                 skipSupportedExtensions = !globalClass.preferencesManager.useBuiltInViewer,
                 customMimeType = null
             )
+        }
+    }
+
+    /**
+     * File tap in pick mode: return the file (single), toggle selection
+     * (multiple), or ask to replace it (create). Non-local items (inside
+     * archives) and files outside the requested MIME types are refused.
+     */
+    private fun handlePickTap(item: ContentHolder, pick: com.raival.compose.file.explorer.PickRequest) {
+        if (item !is LocalFileHolder || !item.isFile()) {
+            globalClass.showMsg(R.string.failed_to_open_this_file)
+            return
+        }
+        if (!com.raival.compose.file.explorer.provider.mimeMatchesAnyFilter(
+                com.raival.compose.file.explorer.provider.StorageRoots.mimeTypeForFile(item.file),
+                pick.mimeFilters
+            )
+        ) {
+            globalClass.showMsg(R.string.failed_to_open_this_file)
+            return
+        }
+        when {
+            pick.createMode -> {
+                pick.createFileName = item.file.name
+                pick.replaceTarget = item.file
+            }
+            pick.allowMultiple -> {
+                if (selectedFiles.containsKey(item.uniquePath)) {
+                    selectedFiles.remove(item.uniquePath)
+                } else {
+                    selectedFiles[item.uniquePath] = item
+                }
+                onSelectionChange()
+            }
+            else -> globalClass.completePick(listOf(item.file))
         }
     }
 

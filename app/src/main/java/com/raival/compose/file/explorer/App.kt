@@ -57,6 +57,25 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
     // Share mode
     var isShareMode: Boolean by mutableStateOf(false)
     var shareUris: List<Uri> by mutableStateOf(emptyList())
+
+    // Pick mode: another app asked Prism to select/create a file
+    // (GET_CONTENT / OPEN_DOCUMENT / CREATE_DOCUMENT). The main UI stays
+    // fully itself; only file taps return a result instead of opening,
+    // and a pick bar is shown under the tabs. Null in normal use.
+    var pickRequest: PickRequest? by mutableStateOf(null)
+    var pickResultHandler: ((List<File>) -> Unit)? = null
+
+    fun completePick(files: List<File>) {
+        val handler = pickResultHandler
+        pickRequest = null
+        pickResultHandler = null
+        handler?.invoke(files)
+    }
+
+    fun cancelPick() {
+        pickRequest = null
+        pickResultHandler = null
+    }
     companion object {
         /** Copy/hash budget for the synchronous startup migration pass. */
         private const val STARTUP_MIGRATION_BUDGET_BYTES = 8L * 1024 * 1024
@@ -323,4 +342,15 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
             }
             .build()
     }
+}
+/** One in-flight pick request from another app. */
+class PickRequest(
+    val createMode: Boolean,
+    val readOnly: Boolean,
+    val allowMultiple: Boolean,
+    val mimeFilters: List<String>,
+    initialFileName: String
+) {
+    var createFileName: String by mutableStateOf(initialFileName)
+    var replaceTarget: File? by mutableStateOf(null)
 }
