@@ -366,10 +366,7 @@ private fun FilePickerContent(
             }
 
             // Same dimmed loading overlay as the main file list.
-            AnimatedVisibility(
-                modifier = Modifier.fillMaxSize(),
-                visible = loading && entries.isNotEmpty()
-            ) {
+            if (loading && entries.isNotEmpty()) {
                 Box(
                     Modifier
                         .fillMaxSize()
