@@ -139,14 +139,24 @@ jobs:
             echo "::notice::APK size $apk: $size bytes"
             echo "- $apk: $size bytes" >> "$GITHUB_STEP_SUMMARY"
           done
+          version_name=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)
+          echo "PRISM_VERSION=$version_name" >> "$GITHUB_ENV"
+
+      # Signed Release APK alone, so it can be downloaded from the run
+      # page and tested on a device before publishing a GitHub Release.
+      - name: Upload signed Release APK for testing
+        uses: actions/upload-artifact@v4
+        with:
+          name: prism-v${{ env.PRISM_VERSION }}-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: prism-apks
+          name: prism-debug-and-mapping
           path: |
             app/build/outputs/apk/debug/*.apk
-            app/build/outputs/apk/release/*.apk
             app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
       # Manual runs only: publish a GitHub Release with the signed APK.
