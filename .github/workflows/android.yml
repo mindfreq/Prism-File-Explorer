@@ -37,6 +37,13 @@ on:
 permissions:
   contents: write
 
+# A new push/PR run cancels the older in-progress run for the same
+# ref. Manual workflow_dispatch publish runs get their own group and
+# are never cancelled by a push.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && 'publish' || 'ci' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 jobs:
   build:
     name: Lint, test and build APKs
