@@ -113,7 +113,7 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
         )
 
     val textEditorManager: TextEditorManager by lazy { TextEditorManager().also { setupTextMate() } }
-    val mainActivityManager: MainActivityManager by lazy { MainActivityManager().also { it.setup() } }
+    val mainActivityManager: MainActivityManager by lazy { MainActivityManager() }
     val preferencesManager: PreferencesManager by lazy { PreferencesManager() }
     val viewersManager: ViewersManager by lazy {
         setupTextMate()

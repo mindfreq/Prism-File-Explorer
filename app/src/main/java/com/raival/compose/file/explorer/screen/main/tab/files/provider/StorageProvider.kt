@@ -26,6 +26,8 @@ import com.raival.compose.file.explorer.screen.main.tab.files.misc.StorageDevice
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.StorageDeviceType.ROOT
 import com.raival.compose.file.explorer.screen.main.tab.home.holder.RecentFile
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object StorageProvider {
 
@@ -56,7 +58,12 @@ object StorageProvider {
             files.add(LocalFileHolder(file))
         }
     }
-    suspend fun getStorageDevices(context: Context): List<StorageDevice> {
+    suspend fun getStorageDevices(context: Context): List<StorageDevice> =
+        // StatFs and /proc/mounts parsing must not run on the caller's
+        // (main) thread when Home composes.
+        withContext(Dispatchers.IO) { getStorageDevicesBlocking(context) }
+
+    private fun getStorageDevicesBlocking(context: Context): List<StorageDevice> {
         val storageDevices = mutableListOf<StorageDevice>()
 
         storageDevices.add(getPrimaryInternalStorage(context))

@@ -19,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -306,9 +305,11 @@ class MainActivity : BaseActivity() {
                 modifier = Modifier
                     .weight(1f)
                     .nestedScroll(nestedScrollConnection),
+                // Keep the neighboring tab composed so switching back does
+                // not rebuild it from scratch.
+                beyondViewportPageCount = 1,
                 key = { state.tabs[it].id }
             ) { index ->
-                key(index) {
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -334,7 +335,6 @@ class MainActivity : BaseActivity() {
                             }
                         }
                     }
-                }
             }
         }
     }

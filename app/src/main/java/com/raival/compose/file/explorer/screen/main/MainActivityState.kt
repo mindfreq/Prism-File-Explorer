@@ -5,7 +5,6 @@ import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.screen.main.tab.Tab
-import com.raival.compose.file.explorer.screen.main.tab.files.holder.StorageDevice
 
 data class MainActivityState(
     val title: String = globalClass.getString(R.string.main_activity_title),
@@ -16,7 +15,6 @@ data class MainActivityState(
     val showStartupTabsDialog: Boolean = false,
     val isSavingFiles: Boolean = false,
     val selectedTabIndex: Int = 0,
-    val storageDevices: List<StorageDevice> = emptyList(),
     val tabs: List<Tab> = emptyList(),
     val tabLayoutState: LazyListState = LazyListState()
 )

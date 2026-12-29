@@ -4,11 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.fromJson
 import com.raival.compose.file.explorer.common.toJson
@@ -21,13 +19,21 @@ import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewConfigs
 import com.raival.compose.file.explorer.screen.main.tab.home.data.getDefaultHomeLayout
 import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSize
 import com.raival.compose.file.explorer.screen.preferences.constant.ThemePreference
-import com.raival.compose.file.explorer.screen.preferences.misc.prefDataStore
+import com.raival.compose.file.explorer.screen.preferences.misc.PreferencesSnapshot
+import com.raival.compose.file.explorer.screen.preferences.misc.editPreferencesAsync
 import com.raival.compose.file.explorer.screen.preferences.misc.prefMutableState
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import java.util.concurrent.ConcurrentHashMap
 
 class PreferencesManager {
     val singleChoiceDialog = SingleChoiceDialog()
+
+    // Parsed per-folder configs, seeded from the one-time snapshot and
+    // updated on write. Folder open used to runBlocking DataStore + Gson
+    // parse on the main thread every time (twice on a miss).
+    private val sortingPrefsCache = ConcurrentHashMap<String, FileSortingPrefs>()
+    private val viewConfigCache = ConcurrentHashMap<String, ViewConfigs>()
+    @Volatile
+    private var defaultViewConfigCache: ViewConfigs? = null
 
     //---------- Appearance -------------//
     var theme by prefMutableState(
@@ -254,9 +260,9 @@ class PreferencesManager {
     )
 
     fun getSortingPrefsFor(content: ContentHolder): FileSortingPrefs {
-        return runBlocking {
+        return sortingPrefsCache.getOrPut(content.uniquePath) {
             fromJson(
-                globalClass.prefDataStore.data.first()[stringPreferencesKey("fileSortingPrefs_${content.uniquePath}")]
+                PreferencesSnapshot[stringPreferencesKey("fileSortingPrefs_${content.uniquePath}")]
             ) ?: getDefaultSortingPrefs()
         }
     }
@@ -268,60 +274,53 @@ class PreferencesManager {
     )
 
     fun getDefaultViewConfigPrefs(): ViewConfigs {
-        return runBlocking {
-            fromJson(
-                globalClass.prefDataStore.data.first()[stringPreferencesKey("viewConfigPrefs")]
-            ) ?: ViewConfigs()
-        }
+        return defaultViewConfigCache ?: (
+            fromJson<ViewConfigs>(PreferencesSnapshot[stringPreferencesKey("viewConfigPrefs")])
+                ?: ViewConfigs()
+            ).also { defaultViewConfigCache = it }
     }
 
     fun setDefaultViewConfigPrefs(prefs: ViewConfigs) {
-        runBlocking {
-            globalClass.prefDataStore.edit {
-                it[stringPreferencesKey("viewConfigPrefs")] = prefs.toJson()
-            }
+        defaultViewConfigCache = prefs
+        editPreferencesAsync {
+            it[stringPreferencesKey("viewConfigPrefs")] = prefs.toJson()
         }
     }
 
     fun getViewConfigPrefsFor(content: ContentHolder): ViewConfigs {
-        return runBlocking {
+        return viewConfigCache.getOrPut(content.uniquePath) {
             fromJson(
-                globalClass.prefDataStore.data.first()[stringPreferencesKey("viewConfigPrefs_${content.uniquePath}")]
+                PreferencesSnapshot[stringPreferencesKey("viewConfigPrefs_${content.uniquePath}")]
             ) ?: getDefaultViewConfigPrefs()
         }
     }
 
     fun setViewConfigPrefsFor(content: ContentHolder, prefs: ViewConfigs) {
+        viewConfigCache[content.uniquePath] = prefs
         if (prefs == getDefaultViewConfigPrefs()) {
-            runBlocking {
-                globalClass.prefDataStore.edit {
-                    it.remove(stringPreferencesKey("viewConfigPrefs_${content.uniquePath}"))
-                }
+            editPreferencesAsync {
+                it.remove(stringPreferencesKey("viewConfigPrefs_${content.uniquePath}"))
             }
         } else {
-            runBlocking {
-                globalClass.prefDataStore.edit {
-                    it[stringPreferencesKey("viewConfigPrefs_${content.uniquePath}")] =
-                        prefs.toJson()
-                }
-            }
-        }
-    }
-
-    fun setSortingPrefsFor(content: ContentHolder, prefs: FileSortingPrefs) {
-        runBlocking {
-            globalClass.prefDataStore.edit {
-                it[stringPreferencesKey("fileSortingPrefs_${content.uniquePath}")] =
+            editPreferencesAsync {
+                it[stringPreferencesKey("viewConfigPrefs_${content.uniquePath}")] =
                     prefs.toJson()
             }
         }
     }
 
+    fun setSortingPrefsFor(content: ContentHolder, prefs: FileSortingPrefs) {
+        sortingPrefsCache[content.uniquePath] = prefs
+        editPreferencesAsync {
+            it[stringPreferencesKey("fileSortingPrefs_${content.uniquePath}")] =
+                prefs.toJson()
+        }
+    }
+
     fun deleteSortingPrefsFor(content: ContentHolder) {
-        runBlocking {
-            globalClass.prefDataStore.edit {
-                it.remove(stringPreferencesKey("fileSortingPrefs_${content.uniquePath}"))
-            }
+        sortingPrefsCache.remove(content.uniquePath)
+        editPreferencesAsync {
+            it.remove(stringPreferencesKey("fileSortingPrefs_${content.uniquePath}"))
         }
     }
 

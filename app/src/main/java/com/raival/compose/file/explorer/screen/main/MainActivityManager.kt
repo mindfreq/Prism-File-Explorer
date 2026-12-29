@@ -17,7 +17,6 @@ import com.raival.compose.file.explorer.screen.main.tab.Tab
 import com.raival.compose.file.explorer.screen.main.tab.apps.AppsTab
 import com.raival.compose.file.explorer.screen.main.tab.files.FilesTab
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
-import com.raival.compose.file.explorer.screen.main.tab.files.provider.StorageProvider
 import com.raival.compose.file.explorer.screen.main.tab.home.HomeTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,19 +33,6 @@ class MainActivityManager {
     val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(MainActivityState())
     val state = _state.asStateFlow()
-
-    /**\
-     * Loads available storage devices (Internal Storage, SD cards, etc)
-     */
-    fun setup() {
-        managerScope.launch {
-            _state.update {
-                it.copy(
-                    storageDevices = StorageProvider.getStorageDevices(globalClass)
-                )
-            }
-        }
-    }
 
     /**
      * Removes all tabs except the one at the given index.
