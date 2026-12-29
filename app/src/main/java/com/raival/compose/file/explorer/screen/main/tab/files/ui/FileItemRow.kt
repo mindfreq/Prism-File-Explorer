@@ -28,9 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.ui.Space
+import com.raival.compose.file.explorer.screen.main.tab.files.coil.ThumbnailFailures
 import com.raival.compose.file.explorer.screen.main.tab.files.coil.canUseCoil
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHolder
 import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.FontSize
@@ -131,7 +133,7 @@ fun FileIcon(
             .graphicsLayer { alpha = if (contentHolder.isHidden()) 0.4f else 1f },
     ) {
         var useCoil by remember(contentHolder.uid) {
-            mutableStateOf(canUseCoil(contentHolder))
+            mutableStateOf(canUseCoil(contentHolder) && !ThumbnailFailures.isKnownFailure(contentHolder))
         }
 
         if (useCoil) {
@@ -140,11 +142,12 @@ fun FileIcon(
                 model = ImageRequest
                     .Builder(globalClass)
                     .data(contentHolder)
+                    .crossfade(false)
                     .build(),
                 filterQuality = FilterQuality.Low,
                 contentScale = ContentScale.Fit,
                 contentDescription = null,
-                onError = { useCoil = false }
+                onError = { ThumbnailFailures.record(contentHolder); useCoil = false }
             )
         } else {
             FileContentIcon(contentHolder)

@@ -58,12 +58,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.ui.Isolate
 import com.raival.compose.file.explorer.common.ui.Space
 import com.raival.compose.file.explorer.screen.main.tab.files.FilesTab
+import com.raival.compose.file.explorer.screen.main.tab.files.coil.ThumbnailFailures
 import com.raival.compose.file.explorer.screen.main.tab.files.coil.canUseCoil
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.imageFileType
@@ -538,7 +540,7 @@ private fun FileIcon(
                 .graphicsLayer { alpha = if (item.isHidden()) 0.4f else 1f },
         ) {
             var useCoil by remember(item.uid) {
-                mutableStateOf(canUseCoil(item))
+                mutableStateOf(canUseCoil(item) && !ThumbnailFailures.isKnownFailure(item))
             }
 
             if (useCoil) {
@@ -559,11 +561,14 @@ private fun FileIcon(
                         .Builder(globalClass)
                         .data(item)
                         .size(decodePx)
+                        // Per-thumbnail crossfade animates every item
+                        // scrolling into view; lists need instant paint.
+                        .crossfade(false)
                         .build(),
                     filterQuality = FilterQuality.Low,
                     contentScale = if (viewConfigs.cropThumbnails) ContentScale.Crop else ContentScale.Fit,
                     contentDescription = null,
-                    onError = { useCoil = false }
+                    onError = { ThumbnailFailures.record(item); useCoil = false }
                 )
             } else {
                 FileContentIcon(item)

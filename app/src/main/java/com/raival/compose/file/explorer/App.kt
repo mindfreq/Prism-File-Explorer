@@ -297,9 +297,13 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
             .addLastModifiedToFileCacheKey(true)
             .crossfade(true)
             .allowConversionToBitmap(true)
+            // Fetch/intercept is IO-bound (file reads, retrievers); decode
+            // stays on Default. Parallelism 1 serialized every thumbnail
+            // decode in a media folder; 4 bounds memory while filling the
+            // screen quickly on low-end SoCs.
             .coroutineContext(Dispatchers.Default)
-            .interceptorCoroutineContext(Dispatchers.Default)
-            .bitmapFactoryMaxParallelism(1)
+            .interceptorCoroutineContext(Dispatchers.IO)
+            .bitmapFactoryMaxParallelism(4)
             .memoryCache {
                 MemoryCache.Builder()
                     .maxSizePercent(context, 0.35)

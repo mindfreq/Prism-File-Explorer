@@ -15,3 +15,28 @@ fun canUseCoil(contentHolder: ContentHolder): Boolean {
             || contentHolder.extension == apkFileType
             || contentHolder.extension == pdfFileType)
 }
+/**
+ * Negative cache for thumbnail failures. Without it, a file Coil cannot
+ * decode (corrupt image, no album art, unreadable PDF) re-runs the
+ * retriever/renderer every time it scrolls back into view. Keyed by
+ * path+mtime so a replaced file is retried. Bounded to avoid
+ * unbounded growth in huge folders.
+ */
+object ThumbnailFailures {
+    private const val MAX_ENTRIES = 512
+    private val failures = LinkedHashSet<String>()
+
+    private fun key(holder: ContentHolder): String =
+        "${holder.uniquePath}:${holder.lastModified}"
+
+    @Synchronized
+    fun isKnownFailure(holder: ContentHolder): Boolean = key(holder) in failures
+
+    @Synchronized
+    fun record(holder: ContentHolder) {
+        if (failures.size >= MAX_ENTRIES) {
+            failures.iterator().let { if (it.hasNext()) { it.next(); it.remove() } }
+        }
+        failures.add(key(holder))
+    }
+}
