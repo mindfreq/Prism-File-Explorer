@@ -1,13 +1,14 @@
 package com.raival.compose.file.explorer.screen.textEditor.holder
 
+import com.google.gson.annotations.SerializedName
 import com.raival.compose.file.explorer.common.emptyString
 
 data class SymbolHolder(
-    var label: String,
-    var onClick: String = label,
-    var onClickLength: Int = -1,
-    var onLongClick: String = emptyString,
-    var onLongClickLength: Int = -1,
-    var onSelectionStart: String = emptyString,
-    var onSelectionEnd: String = emptyString,
+    @SerializedName("label") var label: String,
+    @SerializedName("onClick") var onClick: String = label,
+    @SerializedName("onClickLength") var onClickLength: Int = -1,
+    @SerializedName("onLongClick") var onLongClick: String = emptyString,
+    @SerializedName("onLongClickLength") var onLongClickLength: Int = -1,
+    @SerializedName("onSelectionStart") var onSelectionStart: String = emptyString,
+    @SerializedName("onSelectionEnd") var onSelectionEnd: String = emptyString,
 )

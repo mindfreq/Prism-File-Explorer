@@ -20,18 +20,28 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# The app relies on Gson reflection over its own model classes
-# (startup tabs, home layout, preferences, logs) and on reflective
-# access in bundled libraries, so the whole app package is kept,
-# as in the original project. Narrowing this crashed the signed
-# Release on startup while Debug worked.
--keep class com.raival.compose.file.explorer.** { *; }
+# Gson deserializes the model classes below reflectively. Without the
+# Signature attribute R8 strips generic type information (e.g.
+# List<StartupTab>), Gson then produces LinkedTreeMap elements and the
+# first cast crashes with ClassCastException -- the 1.3.3 startup
+# crash. Keep signatures and only the Gson model classes; field names
+# are additionally pinned with @SerializedName in code.
 -keepattributes Signature
 -keepattributes *Annotation*
--keepclassmembers enum * {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
+-keep class * extends com.google.gson.reflect.TypeToken { *; }
+-keep class com.raival.compose.file.explorer.screen.main.startup.StartupTabs { *; }
+-keep class com.raival.compose.file.explorer.screen.main.startup.StartupTab { *; }
+-keep class com.raival.compose.file.explorer.screen.main.startup.StartupTabType { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.home.data.HomeLayout { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.home.data.HomeSectionConfig { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.home.data.HomeSectionType { *; }
+-keep class com.raival.compose.file.explorer.common.LogHolder { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.files.misc.DefaultOpeningMethods { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.files.misc.OpeningMethod { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.files.misc.FileSortingPrefs { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewConfigs { *; }
+-keep class com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewType { *; }
+-keep class com.raival.compose.file.explorer.screen.textEditor.holder.SymbolHolder { *; }
 -keep class org.eclipse.tm4e.** { *; }
 -keep class org.joni.** { *; }
 -keep class android.content.** { *; }

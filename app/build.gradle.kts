@@ -39,10 +39,7 @@ android {
             if (!System.getenv("PRISM_KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            // Resource shrinking stays off, as in the original project:
-            // it was enabled during the revival and is a suspect in the
-            // 1.3.3 Release startup crash.
-            isShrinkResources = false
+            isShrinkResources = true
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

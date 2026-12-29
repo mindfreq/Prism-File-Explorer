@@ -132,6 +132,14 @@ jobs:
         if: failure()
         run: sed -n '28,36p' "$RUNNER_TEMP/build-failures.txt" | while IFS= read -r line; do echo "::error::$line"; done
 
+      - name: Report APK sizes
+        run: |
+          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+            size=$(stat -c%s "$apk")
+            echo "::notice::APK size $apk: $size bytes"
+            echo "- $apk: $size bytes" >> "$GITHUB_STEP_SUMMARY"
+          done
+
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
@@ -139,6 +147,7 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
+            app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
       # Manual runs only: publish a GitHub Release with the signed APK.
       # Push/PR runs never reach this step. Re-running with an existing

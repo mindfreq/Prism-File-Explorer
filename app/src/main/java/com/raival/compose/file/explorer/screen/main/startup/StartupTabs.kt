@@ -1,10 +1,11 @@
 package com.raival.compose.file.explorer.screen.main.startup
 
+import com.google.gson.annotations.SerializedName
 import com.raival.compose.file.explorer.common.emptyString
 import java.util.UUID
 
 data class StartupTabs(
-    val tabs: List<StartupTab>
+    @SerializedName("tabs") val tabs: List<StartupTab>
 ) {
     companion object {
         fun default() = StartupTabs(arrayListOf(StartupTab(StartupTabType.HOME)))
@@ -12,13 +13,13 @@ data class StartupTabs(
 }
 
 data class StartupTab(
-    val type: StartupTabType,
-    val extra: String = emptyString,
-    var id: UUID = UUID.randomUUID()
+    @SerializedName("type") val type: StartupTabType,
+    @SerializedName("extra") val extra: String = emptyString,
+    @SerializedName("id") var id: UUID = UUID.randomUUID()
 )
 
 enum class StartupTabType {
-    HOME,
-    APPS,
-    FILES
+    @SerializedName("HOME") HOME,
+    @SerializedName("APPS") APPS,
+    @SerializedName("FILES") FILES
 }

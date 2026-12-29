@@ -2,6 +2,7 @@ package com.raival.compose.file.explorer.screen.main.tab.home.data
 
 import com.raival.compose.file.explorer.App.Companion.globalClass
 import com.raival.compose.file.explorer.R
+import com.google.gson.annotations.SerializedName
 import kotlinx.serialization.Serializable
 
 object HomeSectionIds {
@@ -70,7 +71,7 @@ fun getDefaultHomeLayout(minimalLayout: Boolean = false) = HomeLayout(
 
 @Serializable
 data class HomeLayout(
-    private val sections: List<HomeSectionConfig>
+    @SerializedName("sections") private val sections: List<HomeSectionConfig>
 ) {
     // Adds missing sections for backward compatibility with older saved layouts
     fun getSections(): List<HomeSectionConfig> {
@@ -95,20 +96,20 @@ data class HomeLayout(
 
 @Serializable
 data class HomeSectionConfig(
-    val id: String,
-    val type: HomeSectionType,
-    val title: String,
-    val isEnabled: Boolean,
-    var order: Int
+    @SerializedName("id") val id: String,
+    @SerializedName("type") val type: HomeSectionType,
+    @SerializedName("title") val title: String,
+    @SerializedName("isEnabled") val isEnabled: Boolean,
+    @SerializedName("order") var order: Int
 )
 
 @Serializable
 enum class HomeSectionType {
-    RECENT_FILES,
-    CATEGORIES,
-    STORAGE,
-    BOOKMARKS,
-    RECYCLE_BIN,
-    JUMP_TO_PATH,
-    PINNED_FILES
+    @SerializedName("RECENT_FILES") RECENT_FILES,
+    @SerializedName("CATEGORIES") CATEGORIES,
+    @SerializedName("STORAGE") STORAGE,
+    @SerializedName("BOOKMARKS") BOOKMARKS,
+    @SerializedName("RECYCLE_BIN") RECYCLE_BIN,
+    @SerializedName("JUMP_TO_PATH") JUMP_TO_PATH,
+    @SerializedName("PINNED_FILES") PINNED_FILES
 }

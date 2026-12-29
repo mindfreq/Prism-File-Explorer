@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
+import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -20,9 +21,9 @@ import java.util.UUID
 private val Context.logsDataStore: DataStore<Preferences> by preferencesDataStore(name = "logs")
 
 data class LogHolder(
-    val message: String,
-    val timestamp: String,
-    val id: String = UUID.randomUUID().toString()
+    @SerializedName("message") val message: String,
+    @SerializedName("timestamp") val timestamp: String,
+    @SerializedName("id") val id: String = UUID.randomUUID().toString()
 )
 
 class FileExplorerLogger(

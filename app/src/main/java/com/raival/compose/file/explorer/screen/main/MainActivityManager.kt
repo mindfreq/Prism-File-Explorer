@@ -40,14 +40,10 @@ class MainActivityManager {
      */
     fun setup() {
         managerScope.launch {
-            try {
-                _state.update {
-                    it.copy(
-                        storageDevices = StorageProvider.getStorageDevices(globalClass)
-                    )
-                }
-            } catch (e: Exception) {
-                logger.logError(e)
+            _state.update {
+                it.copy(
+                    storageDevices = StorageProvider.getStorageDevices(globalClass)
+                )
             }
         }
     }
@@ -380,53 +376,44 @@ class MainActivityManager {
 
     fun loadStartupTabs() {
         managerScope.launch {
-            try {
-                val parsed: StartupTabs? =
-                    if (globalClass.preferencesManager.rememberLastSession)
-                        fromJson(globalClass.preferencesManager.lastSessionTabs)
-                    else fromJson(globalClass.preferencesManager.startupTabs)
-                // Gson can produce a StartupTabs whose tabs list is null
-                // (e.g. stored JSON from another build); never let that
-                // crash startup.
-                @Suppress("UNCHECKED_CAST")
-                val startupTabs = parsed?.takeIf { (it.tabs as List<*>?) != null }
-                    ?: StartupTabs.default()
+            val parsed: StartupTabs? =
+                if (globalClass.preferencesManager.rememberLastSession)
+                    fromJson(globalClass.preferencesManager.lastSessionTabs)
+                else fromJson(globalClass.preferencesManager.startupTabs)
+            // Gson can produce a StartupTabs whose tabs list is null
+            // (stored JSON from another build); fall back to defaults
+            // instead of crashing startup.
+            @Suppress("UNCHECKED_CAST")
+            val startupTabs = parsed?.takeIf { (it.tabs as List<*>?) != null }
+                ?: StartupTabs.default()
 
-                val tabs = arrayListOf<Tab>()
-                val index = 0
+            val tabs = arrayListOf<Tab>()
+            val index = 0
 
-                startupTabs.tabs.forEach { tab ->
-                    val newTab = when (tab?.type) {
-                        StartupTabType.FILES ->
-                            FilesTab(LocalFileHolder(File(tab.extra ?: emptyString)))
-                        StartupTabType.APPS -> AppsTab()
-                        else -> HomeTab()
-                    }
-                    tabs.add(newTab)
+            startupTabs.tabs.forEach { tab ->
+                val newTab = when (tab?.type) {
+                    StartupTabType.FILES ->
+                        FilesTab(LocalFileHolder(File(tab.extra ?: emptyString)))
+                    StartupTabType.APPS -> AppsTab()
+                    else -> HomeTab()
                 }
-                if (tabs.isEmpty()) tabs.add(HomeTab())
+                tabs.add(newTab)
+            }
+            if (tabs.isEmpty()) tabs.add(HomeTab())
 
-                _state.update {
-                    it.copy(
-                        tabs = tabs,
-                        selectedTabIndex = index
-                    )
-                }
+            _state.update {
+                it.copy(
+                    tabs = tabs,
+                    selectedTabIndex = index
+                )
+            }
 
-                tabs.forEachIndexed { tabIndex, tab ->
-                    if (tabIndex == index) {
-                        if (tab.isCreated) {
-                            tab.onTabResumed()
-                        } else {
-                            tab.onTabStarted()
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                logger.logError(e)
-                if (_state.value.tabs.isEmpty()) {
-                    _state.update {
-                        it.copy(tabs = listOf(HomeTab()), selectedTabIndex = 0)
+            tabs.forEachIndexed { tabIndex, tab ->
+                if (tabIndex == index) {
+                    if (tab.isCreated) {
+                        tab.onTabResumed()
+                    } else {
+                        tab.onTabStarted()
                     }
                 }
             }
