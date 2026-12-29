@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -69,9 +70,9 @@ import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.videoFileType
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewConfigs
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewType
-import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListFontSize
-import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListIconSize
-import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListSpace
+import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListFontSizeForItemSize
+import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListIconSizeForItemSize
+import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListSpaceForItemSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.delay
@@ -304,7 +305,7 @@ private fun ColumnFileItem(
                 }
             )
     ) {
-        Space(size = getFileListSpace(tab.activeFolder).dp)
+        Space(size = getFileListSpaceForItemSize(viewConfigs.itemSize).dp)
 
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -312,7 +313,7 @@ private fun ColumnFileItem(
         ) {
             FileIcon(
                 item = item,
-                size = getFileListIconSize(tab.activeFolder).dp,
+                size = getFileListIconSizeForItemSize(viewConfigs.itemSize).dp,
                 viewConfigs = viewConfigs,
                 onClick = { toggleSelection() },
                 onLongClick = { handleLongClick(tab, currentItemPath, item, index) }
@@ -321,7 +322,7 @@ private fun ColumnFileItem(
             Space(size = 8.dp)
 
             Column(Modifier.weight(1f)) {
-                val fontSize = getFileListFontSize(tab.activeFolder)
+                val fontSize = getFileListFontSizeForItemSize(viewConfigs.itemSize)
 
                 Text(
                     text = item.displayName,
@@ -345,7 +346,7 @@ private fun ColumnFileItem(
             }
         }
 
-        Space(size = getFileListSpace(tab.activeFolder).dp)
+        Space(size = getFileListSpaceForItemSize(viewConfigs.itemSize).dp)
 
         HorizontalDivider(
             modifier = Modifier.padding(start = 56.dp),
@@ -425,7 +426,7 @@ private fun GridFileItem(
             ) {
                 FileIcon(
                     item = item,
-                    size = (getFileListIconSize(tab.activeFolder) * 1.5).dp,
+                    size = (getFileListIconSizeForItemSize(viewConfigs.itemSize) * 1.5).dp,
                     onClick = {
                         if (tab.selectedFiles.isNotEmpty()) {
                             toggleSelection()
@@ -469,7 +470,7 @@ private fun GridFileItem(
                             )
                             .padding(4.dp)
                     ) {
-                        val fontSize = getFileListFontSize(tab.activeFolder) * 0.8
+                        val fontSize = getFileListFontSizeForItemSize(viewConfigs.itemSize) * 0.8
                         Text(
                             text = item.displayName,
                             fontSize = fontSize.sp,
@@ -490,7 +491,7 @@ private fun GridFileItem(
             }
             if (!viewConfigs.galleryMode) {
                 Spacer(modifier = Modifier.height(4.dp))
-                val fontSize = getFileListFontSize(tab.activeFolder) * 0.8
+                val fontSize = getFileListFontSizeForItemSize(viewConfigs.itemSize) * 0.8
                 Text(
                     text = item.displayName,
                     fontSize = fontSize.sp,
@@ -541,11 +542,23 @@ private fun FileIcon(
             }
 
             if (useCoil) {
+                // Decode at thumbnail size, not full image size: without an
+                // explicit size Coil decodes far larger bitmaps than the
+                // ~46dp icon needs, which janks scrolling on low-end GPUs.
+                val density = LocalDensity.current
+                val decodePx = with(density) {
+                    if (viewConfigs.viewType == ViewType.GRID && viewConfigs.galleryMode) {
+                        512
+                    } else {
+                        size.roundToPx().coerceAtLeast(1)
+                    }
+                }
                 AsyncImage(
                     modifier = sizeModifier,
                     model = ImageRequest
                         .Builder(globalClass)
                         .data(item)
+                        .size(decodePx)
                         .build(),
                     filterQuality = FilterQuality.Low,
                     contentScale = if (viewConfigs.cropThumbnails) ContentScale.Crop else ContentScale.Fit,

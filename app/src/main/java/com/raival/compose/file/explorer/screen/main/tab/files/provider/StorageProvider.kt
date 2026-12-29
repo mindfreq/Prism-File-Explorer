@@ -456,11 +456,13 @@ object StorageProvider {
         val selection = selectionClauses.joinToString(" AND ")
         val selectionArgs = selectionArgsList.toTypedArray()
 
-        // No SQL limit: stale rows (renamed/deleted files) are filtered out
-        // below, and limiting in SQL first would under-fill the result with
-        // however many of the newest rows happened to be stale. The cursor
-        // is still only walked until [limit] current files are collected.
-        val queryUri = uri
+        // SQL limit with headroom: stale rows (renamed/deleted files) are
+        // filtered out below, so fetch extra rows to still fill [limit]
+        // without walking an unbounded cursor (with a filesystem stat per
+        // row) on devices with many stale MediaStore entries.
+        val queryUri = uri.buildUpon().apply {
+            appendQueryParameter("limit", (limit * 3).toString())
+        }.build()
 
         val sortOrder = "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
 

@@ -212,7 +212,7 @@ fun AppInfoDialog(
                                             context.startActivity(
                                                 Intent(
                                                     Intent.ACTION_VIEW,
-                                                    "https://github.com/Raival-e/Prism-File-Explorer".toUri()
+                                                    "https://github.com/mindfreq/Prism-File-Explorer".toUri()
                                                 )
                                             )
                                         }

@@ -158,16 +158,30 @@ class App : Application(), coil3.SingletonImageLoader.Factory {
         }.filter { it.exists() }
         if (legacyDirs.isEmpty()) return
 
-        var needsBackgroundPass = false
-        for (legacyDir in legacyDirs) {
+        // Synchronous pass only on the first launch that sees legacy data,
+        // so small data is in place before the UI reads it. If anything is
+        // deferred or fails, later launches must not repeat copy/hash work
+        // on the main thread in Application.onCreate; the background pass
+        // below finishes it instead.
+        val marker = File(appDataDir, ".migration-attempted")
+        var needsBackgroundPass = marker.exists()
+        if (!needsBackgroundPass) {
+            for (legacyDir in legacyDirs) {
+                try {
+                    val result = AppDataMigration.migrate(
+                        legacyRoot = legacyDir,
+                        newRoot = appDataDir,
+                        maxExpensiveBytes = STARTUP_MIGRATION_BUDGET_BYTES
+                    )
+                    logMigrationResult(legacyDir, result)
+                    if (result.deferredFiles > 0) needsBackgroundPass = true
+                } catch (e: Exception) {
+                    logger.logError(e)
+                    needsBackgroundPass = true
+                }
+            }
             try {
-                val result = AppDataMigration.migrate(
-                    legacyRoot = legacyDir,
-                    newRoot = appDataDir,
-                    maxExpensiveBytes = STARTUP_MIGRATION_BUDGET_BYTES
-                )
-                logMigrationResult(legacyDir, result)
-                if (result.deferredFiles > 0) needsBackgroundPass = true
+                marker.createNewFile()
             } catch (e: Exception) {
                 logger.logError(e)
             }

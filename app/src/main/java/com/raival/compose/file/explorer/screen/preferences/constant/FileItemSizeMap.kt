@@ -20,18 +20,25 @@ object FileItemSizeMap {
         const val EXTRA_LARGE = 22
     }
 
-    fun getFileListSpace(contentHolder: ContentHolder? = null) = when (
+    fun getFileListSpace(contentHolder: ContentHolder? = null) = getFileListSpaceForItemSize(
         if (contentHolder == null) globalClass.preferencesManager.itemSize
         else globalClass.preferencesManager.getViewConfigPrefsFor(contentHolder).itemSize
-    ) {
+    )
+
+    // Item-size overloads avoid a runBlocking DataStore read (plus Gson
+    // parse) per list item during composition; callers that already hold
+    // the folder's ViewConfigs pass its itemSize directly.
+    fun getFileListSpaceForItemSize(itemSize: Int) = when (itemSize) {
         FileItemSize.LARGE.ordinal, FileItemSize.EXTRA_LARGE.ordinal -> 8
         else -> 4
     }
 
-    fun getFileListIconSize(contentHolder: ContentHolder? = null) = when (
+    fun getFileListIconSize(contentHolder: ContentHolder? = null) = getFileListIconSizeForItemSize(
         if (contentHolder == null) globalClass.preferencesManager.itemSize
         else globalClass.preferencesManager.getViewConfigPrefsFor(contentHolder).itemSize
-    ) {
+    )
+
+    fun getFileListIconSizeForItemSize(itemSize: Int) = when (itemSize) {
         FileItemSize.EXTRA_SMALL.ordinal -> IconSize.EXTRA_SMALL
         FileItemSize.SMALL.ordinal -> IconSize.SMALL
         FileItemSize.MEDIUM.ordinal -> IconSize.MEDIUM
@@ -39,10 +46,12 @@ object FileItemSizeMap {
         else -> IconSize.EXTRA_LARGE
     }
 
-    fun getFileListFontSize(contentHolder: ContentHolder? = null) = when (
+    fun getFileListFontSize(contentHolder: ContentHolder? = null) = getFileListFontSizeForItemSize(
         if (contentHolder == null) globalClass.preferencesManager.itemSize
         else globalClass.preferencesManager.getViewConfigPrefsFor(contentHolder).itemSize
-    ) {
+    )
+
+    fun getFileListFontSizeForItemSize(itemSize: Int) = when (itemSize) {
         FileItemSize.EXTRA_SMALL.ordinal -> FontSize.EXTRA_SMALL
         FileItemSize.SMALL.ordinal -> FontSize.SMALL
         FileItemSize.MEDIUM.ordinal -> FontSize.MEDIUM
