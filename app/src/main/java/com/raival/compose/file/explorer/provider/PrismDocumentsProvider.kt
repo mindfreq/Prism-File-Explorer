@@ -25,8 +25,10 @@ import java.nio.file.Files
  * absolute paths, and symlink escapes on canonical paths, so no crafted ID
  * can reach outside its volume.
  *
- * Permission state: roots are always listed, even without storage access,
- * so Prism stays discoverable in the picker. Without access
+ * Permission state: roots carry FLAG_EMPTY, so DocumentsUI lists them for
+ * CREATE_DOCUMENT / OPEN_DOCUMENT_TREE but not for OPEN / GET_CONTENT,
+ * where the GET_CONTENT picker activity is Prism's entry point instead.
+ * Without access
  * (`MANAGE_EXTERNAL_STORAGE` not granted on API 30+, legacy read permission
  * below) a root carries no create flag, shows a summary telling the user to
  * open Prism and grant access, its children query returns an empty cursor,
@@ -99,7 +101,18 @@ class PrismDocumentsProvider : DocumentsProvider() {
         val cursor = MatrixCursor(columns)
         val hasAccess = StorageRoots.hasStorageAccess(context)
         for (root in StorageRoots.roots(context)) {
-            var flags = Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_LOCAL_ONLY
+            // FLAG_EMPTY hides the root for ACTION_OPEN / ACTION_GET_CONTENT
+            // while keeping it for ACTION_CREATE_DOCUMENT (with
+            // FLAG_SUPPORTS_CREATE). That is deliberate: for picking a file
+            // to upload, Prism's entry point is its GET_CONTENT picker
+            // activity, so DocumentsUI shows a single app row whose name
+            // opens the picker (like Material Files, which has no provider
+            // root at all) instead of a combined root+app row with two
+            // click targets separated by a divider. For saving
+            // (CREATE_DOCUMENT) and OPEN_DOCUMENT_TREE the root still
+            // appears and browses inside DocumentsUI as before.
+            var flags = Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_LOCAL_ONLY or
+                Root.FLAG_EMPTY
             if (hasAccess) flags = flags or Root.FLAG_SUPPORTS_CREATE
             addRow(
                 cursor, columns, mapOf(
