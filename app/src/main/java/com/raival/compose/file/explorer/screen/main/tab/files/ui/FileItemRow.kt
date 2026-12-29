@@ -122,9 +122,11 @@ fun ItemRow(
 fun FileIcon(
     contentHolder: ContentHolder,
     ignoreSizePreferences: Boolean = false,
-    onClickListener: (() -> Unit)? = null
+    onClickListener: (() -> Unit)? = null,
+    sizeOverride: Int? = null
 ) {
-    val iconSize = if (ignoreSizePreferences) IconSize.MEDIUM else getFileListIconSize()
+    val iconSize = sizeOverride
+        ?: if (ignoreSizePreferences) IconSize.MEDIUM else getFileListIconSize()
     Box(
         modifier = Modifier
             .size(iconSize.dp)
@@ -137,11 +139,17 @@ fun FileIcon(
         }
 
         if (useCoil) {
+            // Decode at icon size, not full image size (same bound as the
+            // main file list; unbounded decode janks scrolling).
+            val decodePx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                iconSize.dp.roundToPx().coerceAtLeast(1)
+            }
             AsyncImage(
                 modifier = Modifier.size(iconSize.dp),
                 model = ImageRequest
                     .Builder(globalClass)
                     .data(contentHolder)
+                    .size(decodePx)
                     .crossfade(false)
                     .build(),
                 filterQuality = FilterQuality.Low,

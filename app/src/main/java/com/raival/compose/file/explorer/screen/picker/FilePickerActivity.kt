@@ -7,26 +7,45 @@ import android.os.Bundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
-import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,19 +57,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.raival.compose.file.explorer.App.Companion.globalClass
+import com.raival.compose.file.explorer.R
 import com.raival.compose.file.explorer.base.BaseActivity
+import com.raival.compose.file.explorer.common.emptyString
 import com.raival.compose.file.explorer.common.ui.SafeSurface
+import com.raival.compose.file.explorer.common.ui.Space
+import com.raival.compose.file.explorer.provider.StorageRoot
 import com.raival.compose.file.explorer.provider.StorageRoots
 import com.raival.compose.file.explorer.provider.effectiveMimeFilters
 import com.raival.compose.file.explorer.provider.isCanonicalPathContained
 import com.raival.compose.file.explorer.provider.mimeMatchesAnyFilter
+import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHolder
+import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewConfigs
+import com.raival.compose.file.explorer.screen.main.tab.files.misc.ViewType
+import com.raival.compose.file.explorer.screen.main.tab.files.ui.FileIcon
+import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListFontSizeForItemSize
+import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListIconSizeForItemSize
+import com.raival.compose.file.explorer.screen.preferences.constant.FileItemSizeMap.getFileListSpaceForItemSize
 import com.raival.compose.file.explorer.theme.FileExplorerTheme
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -58,12 +95,19 @@ import kotlinx.coroutines.withContext
  * GET_CONTENT file picker, so Prism appears in other apps' upload choosers
  * alongside the system Files app (the DocumentsProvider covers
  * OPEN_DOCUMENT/CREATE_DOCUMENT; some apps still ask for GET_CONTENT).
+ * DocumentsUI also reaches this activity through the external-link arrow
+ * next to Prism's root, so it must look like Prism, not a bare list: it
+ * reuses the main browser's holders, sorting/view preferences, file icons
+ * and bounded thumbnails, breadcrumb bar and item layout. It deliberately
+ * does not embed FilesTab itself, whose selection, dialogs, tasks and
+ * open-file actions would all need picker-mode guards.
  *
- * Starts at the internal storage root and navigates folders; back goes up
- * one folder, and back at the root cancels. Files not matching the
- * intent's type / `EXTRA_MIME_TYPES` are hidden (folders always show).
- * With `EXTRA_ALLOW_MULTIPLE`, files get checkboxes and a Done button;
- * otherwise tapping a file returns it immediately. Results are
+ * Starts at the internal storage root (other mounted volumes get a chip
+ * row) and navigates folders; back goes up one folder, and back at the
+ * root cancels. Files not matching the intent's type / `EXTRA_MIME_TYPES`
+ * are hidden (folders always show). With `EXTRA_ALLOW_MULTIPLE`, tapping
+ * or long-pressing a file toggles its checkbox and Done returns the
+ * selection; otherwise tapping a file returns it immediately. Results are
  * `content://` URIs from the existing FileProvider authority
  * (`<package>.provider`, whose `root-path` entry covers shared storage),
  * returned in both `data` and `ClipData` with
@@ -72,25 +116,6 @@ import kotlinx.coroutines.withContext
  * Permission handling reuses [BaseActivity.checkPermissions]: without
  * storage access the existing grant screen shows, and skipping it (or
  * denying) ends with RESULT_CANCELED. No new permissions.
- *
- * Manifest entry required (coordinator-owned, not added here):
- * ```
- * <activity
- *     android:name=".screen.picker.FilePickerActivity"
- *     android:exported="true"
- *     android:label="Prism"
- *     android:theme="@style/Theme.FileExplorer"
- *     android:windowSoftInputMode="adjustResize">
- *     <intent-filter>
- *         <action android:name="android.intent.action.GET_CONTENT" />
- *         <category android:name="android.intent.category.DEFAULT" />
- *         <category android:name="android.intent.category.OPENABLE" />
- *         <data android:mimeType="MATCH_ALL_WILDCARD" />
- *     </intent-filter>
- * </activity>
- * ```
- * (MATCH_ALL_WILDCARD stands for the star-slash-star MIME wildcard, which
- * cannot be written literally inside this comment.)
  */
 class FilePickerActivity : BaseActivity() {
 
@@ -114,7 +139,7 @@ class FilePickerActivity : BaseActivity() {
         )
         val allowMultiple =
             sourceIntent?.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false) ?: false
-        val rootDir = StorageRoots.primaryRoot(this).dir
+        val roots = StorageRoots.roots(this)
         val hasAccess = StorageRoots.hasStorageAccess(this)
 
         setContent {
@@ -127,7 +152,7 @@ class FilePickerActivity : BaseActivity() {
                         NoStorageAccessContent(onCancel = { cancelAndFinish() })
                     } else {
                         FilePickerContent(
-                            rootDir = rootDir,
+                            roots = roots,
                             mimeFilters = mimeFilters,
                             allowMultiple = allowMultiple,
                             onPick = { files -> returnFiles(files) },
@@ -182,7 +207,7 @@ private fun NoStorageAccessContent(onCancel: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurface
             )
             TextButton(onClick = onCancel, modifier = Modifier.padding(top = 16.dp)) {
-                Text("Cancel")
+                Text(stringResource(R.string.cancel))
             }
         }
     }
@@ -190,31 +215,46 @@ private fun NoStorageAccessContent(onCancel: () -> Unit) {
 
 @Composable
 private fun FilePickerContent(
-    rootDir: File,
+    roots: List<StorageRoot>,
     mimeFilters: List<String>,
     allowMultiple: Boolean,
     onPick: (List<File>) -> Unit,
     onCancel: () -> Unit
 ) {
-    var currentDir by remember { mutableStateOf(rootDir) }
-    var entries by remember { mutableStateOf<List<File>>(emptyList()) }
+    var root by remember { mutableStateOf(roots.first()) }
+    var currentDir by remember { mutableStateOf(roots.first().dir) }
+    var entries by remember { mutableStateOf<List<LocalFileHolder>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
+    var searchQuery by remember { mutableStateOf(emptyString) }
+    var searchVisible by remember { mutableStateOf(false) }
     val selectedPaths = remember { mutableStateListOf<String>() }
 
-    LaunchedEffect(currentDir) {
+    // The folder's own view config (list/grid, columns, item size), read
+    // from the in-memory preferences snapshot — no per-item DataStore.
+    val viewConfigs = remember(currentDir.absolutePath) {
+        globalClass.preferencesManager.getViewConfigPrefsFor(LocalFileHolder(currentDir))
+    }
+
+    LaunchedEffect(root, currentDir) {
         loading = true
         entries = withContext(Dispatchers.IO) {
-            listPickerEntries(rootDir, currentDir, mimeFilters)
+            listPickerEntries(root.dir, currentDir, mimeFilters)
         }
         loading = false
     }
 
+    fun navigateTo(dir: File) {
+        searchQuery = emptyString
+        searchVisible = false
+        currentDir = dir
+    }
+
     fun goBack() {
         val parent = currentDir.parentFile
-        if (parent != null && isWithinRoot(rootDir, parent) &&
-            !isSameDirectory(currentDir, rootDir)
+        if (parent != null && isWithinRoot(root.dir, parent) &&
+            !isSameDirectory(currentDir, root.dir)
         ) {
-            currentDir = parent
+            navigateTo(parent)
         } else {
             onCancel()
         }
@@ -222,84 +262,156 @@ private fun FilePickerContent(
 
     BackHandler { goBack() }
 
+    val visibleEntries = remember(entries, searchQuery) {
+        if (searchQuery.isBlank()) {
+            entries
+        } else {
+            entries.filter { it.displayName.contains(searchQuery, ignoreCase = true) }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = { goBack() }) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back"
+        PickerHeader(
+            root = root,
+            currentDir = currentDir,
+            allowMultiple = allowMultiple,
+            selectedCount = selectedPaths.size,
+            searchVisible = searchVisible,
+            onBack = { goBack() },
+            onToggleSearch = {
+                searchVisible = !searchVisible
+                if (!searchVisible) searchQuery = emptyString
+            },
+            onDone = { onPick(selectedPaths.map { File(it) }) },
+            onNavigate = { navigateTo(it) }
+        )
+
+        if (roots.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                roots.forEach { candidate ->
+                    FilterChip(
+                        selected = candidate.id == root.id,
+                        onClick = {
+                            if (candidate.id != root.id) {
+                                root = candidate
+                                navigateTo(candidate.dir)
+                            }
+                        },
+                        label = {
+                            Text(
+                                if (candidate.isPrimary) {
+                                    candidate.summary
+                                } else {
+                                    candidate.title
+                                }
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = searchVisible) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                placeholder = { Text(stringResource(R.string.search)) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = emptyString }) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.close)
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp)
+            )
+        }
+
+        HorizontalDivider(thickness = 1.dp)
+
+        Box(Modifier.weight(1f)) {
+            when {
+                loading && entries.isEmpty() -> Box(
+                    Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+                visibleEntries.isEmpty() && !loading -> EmptyPickerContent(
+                    searching = searchQuery.isNotBlank(),
+                    canRead = currentDir.canRead()
+                )
+                else -> PickerEntries(
+                    entries = visibleEntries,
+                    viewConfigs = viewConfigs,
+                    allowMultiple = allowMultiple,
+                    selectedPaths = selectedPaths,
+                    onOpenFolder = { navigateTo(it.file) },
+                    onPickFile = { onPick(listOf(it.file)) },
+                    onToggleFile = { toggleSelection(selectedPaths, it.file) }
                 )
             }
-            Column(Modifier.weight(1f)) {
+
+            // Same dimmed loading overlay as the main file list.
+            AnimatedVisibility(
+                modifier = Modifier.fillMaxSize(),
+                visible = loading && entries.isNotEmpty()
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.4f))
+                        .clickable(interactionSource = null, indication = null) { },
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+
+        if (allowMultiple) {
+            HorizontalDivider(thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = if (isSameDirectory(currentDir, rootDir)) {
-                        "Internal storage"
+                    text = if (selectedPaths.isEmpty()) {
+                        stringResource(R.string.select_all)
                     } else {
-                        currentDir.name
+                        "${selectedPaths.size} ${stringResource(R.string.selected)}"
                     },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier
+                        .weight(1f)
+                        .alpha(0.8f),
+                    fontSize = 14.sp
                 )
-                Text(
-                    text = currentDir.absolutePath,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (allowMultiple) {
                 TextButton(
                     onClick = { onPick(selectedPaths.map { File(it) }) },
                     enabled = selectedPaths.isNotEmpty()
                 ) {
                     Text(
                         if (selectedPaths.isEmpty()) {
-                            "Done"
+                            stringResource(R.string.done)
                         } else {
-                            "Done (${selectedPaths.size})"
+                            "${stringResource(R.string.done)} (${selectedPaths.size})"
                         }
                     )
-                }
-            }
-        }
-        HorizontalDivider()
-
-        when {
-            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            entries.isEmpty() -> Box(
-                Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No matching files here",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(entries, key = { it.absolutePath }) { entry ->
-                    PickerEntryRow(
-                        entry = entry,
-                        allowMultiple = allowMultiple,
-                        selected = entry.absolutePath in selectedPaths,
-                        onClick = {
-                            when {
-                                entry.isDirectory -> currentDir = entry
-                                allowMultiple -> toggleSelection(selectedPaths, entry)
-                                else -> onPick(listOf(entry))
-                            }
-                        },
-                        onToggle = { toggleSelection(selectedPaths, entry) }
-                    )
-                    HorizontalDivider()
                 }
             }
         }
@@ -307,54 +419,368 @@ private fun FilePickerContent(
 }
 
 @Composable
-private fun PickerEntryRow(
-    entry: File,
+private fun PickerHeader(
+    root: StorageRoot,
+    currentDir: File,
     allowMultiple: Boolean,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onToggle: () -> Unit
+    selectedCount: Int,
+    searchVisible: Boolean,
+    onBack: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onDone: () -> Unit,
+    onNavigate: (File) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = if (entry.isDirectory) {
-                Icons.Filled.Folder
-            } else {
-                Icons.AutoMirrored.Rounded.InsertDriveFile
-            },
-            contentDescription = null,
-            modifier = Modifier.size(28.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(start = 16.dp)
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.cancel)
+                )
+            }
             Text(
-                text = entry.name,
-                style = MaterialTheme.typography.bodyLarge,
+                text = stringResource(R.string.app_name),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
             )
-            if (entry.isFile) {
-                Text(
-                    text = formatFileSize(entry.length()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            IconButton(onClick = onToggleSearch) {
+                Icon(
+                    imageVector = if (searchVisible) {
+                        Icons.Rounded.Close
+                    } else {
+                        Icons.Rounded.Search
+                    },
+                    contentDescription = stringResource(R.string.search)
+                )
+            }
+            if (allowMultiple) {
+                TextButton(onClick = onDone, enabled = selectedCount > 0) {
+                    Text(
+                        if (selectedCount == 0) {
+                            stringResource(R.string.done)
+                        } else {
+                            "${stringResource(R.string.done)} ($selectedCount)"
+                        }
+                    )
+                }
+            }
+        }
+
+        // Breadcrumb, mirroring BreadcrumbBar in the main browser: home
+        // button, PlayArrow separators, current segment highlighted.
+        val segments = remember(root, currentDir) { pathSegments(root.dir, currentDir) }
+        val listState = rememberLazyListState()
+        LaunchedEffect(segments.size) {
+            if (segments.isNotEmpty()) listState.scrollToItem(segments.lastIndex)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = { onNavigate(root.dir) }) {
+                Icon(imageVector = Icons.Rounded.Home, contentDescription = null)
+            }
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                state = listState
+            ) {
+                itemsIndexed(segments, key = { _, it -> it.absolutePath }) { index, segment ->
+                    val isCurrent = index == segments.lastIndex
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            modifier = Modifier.size(18.dp),
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null
+                        )
+                        Text(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { onNavigate(segment) }
+                                .padding(8.dp)
+                                .alpha(0.8f),
+                            text = if (index == 0) {
+                                if (root.isPrimary) root.summary else root.title
+                            } else {
+                                segment.name
+                            },
+                            fontSize = 14.sp,
+                            fontWeight = if (isCurrent) {
+                                FontWeight.Medium
+                            } else {
+                                FontWeight.Normal
+                            },
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                Color.Unspecified
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyPickerContent(searching: Boolean, canRead: Boolean) {
+    val showHiddenHint = !searching && canRead &&
+        !globalClass.preferencesManager.showHiddenFiles
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(0.4f),
+            text = stringResource(
+                when {
+                    !canRead -> R.string.cant_access_content
+                    else -> R.string.empty
+                }
+            ),
+            fontSize = 24.sp,
+            textAlign = TextAlign.Center
+        )
+        if (showHiddenHint) {
+            Space(12.dp)
+            Text(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(0.4f),
+                text = stringResource(R.string.empty_without_hidden_files),
+                fontSize = 16.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickerEntries(
+    entries: List<LocalFileHolder>,
+    viewConfigs: ViewConfigs,
+    allowMultiple: Boolean,
+    selectedPaths: List<String>,
+    onOpenFolder: (LocalFileHolder) -> Unit,
+    onPickFile: (LocalFileHolder) -> Unit,
+    onToggleFile: (LocalFileHolder) -> Unit
+) {
+    val isGrid = viewConfigs.viewType == ViewType.GRID
+    LazyVerticalGrid(
+        modifier = Modifier.fillMaxSize(),
+        columns = GridCells.Fixed(
+            if (isGrid) viewConfigs.columnCount.coerceAtLeast(1) else 1
+        )
+    ) {
+        items(
+            entries,
+            key = { "${it.uniquePath}|${it.isFolder}" }
+        ) { item ->
+            val selected = item.uniquePath in selectedPaths
+            if (isGrid) {
+                PickerGridItem(
+                    item = item,
+                    viewConfigs = viewConfigs,
+                    selected = selected,
+                    onClick = {
+                        when {
+                            item.isFolder -> onOpenFolder(item)
+                            allowMultiple -> onToggleFile(item)
+                            else -> onPickFile(item)
+                        }
+                    },
+                    onLongClick = {
+                        if (allowMultiple && item.isFile()) onToggleFile(item)
+                    }
+                )
+            } else {
+                PickerListItem(
+                    item = item,
+                    viewConfigs = viewConfigs,
+                    allowMultiple = allowMultiple,
+                    selected = selected,
+                    onClick = {
+                        when {
+                            item.isFolder -> onOpenFolder(item)
+                            allowMultiple -> onToggleFile(item)
+                            else -> onPickFile(item)
+                        }
+                    },
+                    onLongClick = {
+                        if (allowMultiple && item.isFile()) onToggleFile(item)
+                    },
+                    onToggle = { onToggleFile(item) }
                 )
             }
         }
-        if (allowMultiple && entry.isFile) {
-            Checkbox(checked = selected, onCheckedChange = { onToggle() })
+    }
+}
+
+/** Same layout as ColumnFileItem in the main file list. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PickerListItem(
+    item: LocalFileHolder,
+    viewConfigs: ViewConfigs,
+    allowMultiple: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onToggle: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                color = if (selected) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    Color.Unspecified
+                }
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        Space(size = getFileListSpaceForItemSize(viewConfigs.itemSize).dp)
+
+        Row(
+            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FileIcon(
+                contentHolder = item,
+                sizeOverride = getFileListIconSizeForItemSize(viewConfigs.itemSize),
+                onClickListener = if (allowMultiple && item.isFile()) onToggle else null
+            )
+
+            Space(size = 8.dp)
+
+            Column(Modifier.weight(1f)) {
+                val fontSize = getFileListFontSizeForItemSize(viewConfigs.itemSize)
+
+                Text(
+                    text = item.displayName,
+                    fontSize = fontSize.sp,
+                    maxLines = 1,
+                    lineHeight = (fontSize + 2).sp,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                PickerFileDetails(item = item, fontSize = fontSize)
+            }
+
+            if (allowMultiple && item.isFile()) {
+                Checkbox(checked = selected, onCheckedChange = { onToggle() })
+            }
+        }
+
+        Space(size = getFileListSpaceForItemSize(viewConfigs.itemSize).dp)
+
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 56.dp),
+            thickness = 0.5.dp
+        )
+    }
+}
+
+/** Same layout as GridFileItem in the main file list (non-gallery). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PickerGridItem(
+    item: LocalFileHolder,
+    viewConfigs: ViewConfigs,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (viewConfigs.galleryMode) Modifier.aspectRatio(1f) else Modifier
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .background(
+                color = if (selected) {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                } else {
+                    Color.Unspecified
+                }
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box {
+                FileIcon(
+                    contentHolder = item,
+                    sizeOverride = (getFileListIconSizeForItemSize(viewConfigs.itemSize) * 1.5)
+                        .toInt()
+                )
+                if (selected) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+                    ) {
+                        Icon(
+                            modifier = Modifier.align(Alignment.Center),
+                            imageVector = Icons.Rounded.CheckCircle,
+                            tint = MaterialTheme.colorScheme.primary,
+                            contentDescription = null
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            val fontSize = getFileListFontSizeForItemSize(viewConfigs.itemSize) * 0.8
+            Text(
+                text = item.displayName,
+                fontSize = fontSize.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 2,
+                lineHeight = (fontSize + 2).sp,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
+}
+
+/** Lazily loaded details line, exactly like FileDetails in the main list. */
+@Composable
+private fun PickerFileDetails(item: LocalFileHolder, fontSize: Int) {
+    var details by remember(item.uniquePath) { mutableStateOf(emptyString) }
+
+    LaunchedEffect(item.uniquePath) {
+        if (details.isEmpty()) {
+            details = withContext(Dispatchers.IO) { item.getDetails() }
+        }
+    }
+
+    Text(
+        modifier = Modifier.alpha(0.7f),
+        text = details,
+        fontSize = (fontSize - 4).sp,
+        maxLines = 1,
+        lineHeight = (fontSize + 2).sp,
+        overflow = TextOverflow.Ellipsis
+    )
 }
 
 private fun toggleSelection(selectedPaths: MutableList<String>, entry: File) {
@@ -365,28 +791,38 @@ private fun toggleSelection(selectedPaths: MutableList<String>, entry: File) {
     }
 }
 
+/** Root-to-current breadcrumb segments, root first. */
+private fun pathSegments(rootDir: File, currentDir: File): List<File> {
+    val segments = mutableListOf<File>()
+    var cursor: File? = currentDir
+    while (cursor != null) {
+        segments.add(cursor)
+        if (isSameDirectory(cursor, rootDir)) break
+        cursor = cursor.parentFile
+    }
+    return segments.asReversed()
+}
+
 /**
- * Folder contents for the picker: folders always shown, files only when
- * their MIME type matches [mimeFilters]. Entries whose canonical path
- * escapes the root (symlink to outside internal storage) are hidden, so
+ * Folder contents for the picker, through the same holder pipeline as the
+ * main browser: [LocalFileHolder.listSortedContent] applies the folder's
+ * sorting preferences and hidden-file setting. Folders always show; files
+ * only when their MIME type matches [mimeFilters]. Entries whose canonical
+ * path escapes the root (symlink to outside the volume) are hidden, so
  * navigation can never leave the root.
  */
-private fun listPickerEntries(
+private suspend fun listPickerEntries(
     rootDir: File,
     dir: File,
     mimeFilters: List<String>
-): List<File> {
-    val children = dir.listFiles()?.toList().orEmpty()
-    return children
-        .filter { child -> isWithinRoot(rootDir, child) }
+): List<LocalFileHolder> {
+    return LocalFileHolder(dir).listSortedContent()
+        .filterIsInstance<LocalFileHolder>()
+        .filter { child -> isWithinRoot(rootDir, child.file) }
         .filter { child ->
-            child.isDirectory ||
-                mimeMatchesAnyFilter(StorageRoots.mimeTypeForFile(child), mimeFilters)
+            child.isFolder ||
+                mimeMatchesAnyFilter(StorageRoots.mimeTypeForFile(child.file), mimeFilters)
         }
-        .sortedWith(
-            compareByDescending<File> { it.isDirectory }
-                .thenBy { it.name.lowercase() }
-        )
 }
 
 private fun isWithinRoot(rootDir: File, file: File): Boolean = try {
@@ -399,16 +835,4 @@ private fun isSameDirectory(first: File, second: File): Boolean = try {
     first.canonicalPath == second.canonicalPath
 } catch (_: IOException) {
     first.absolutePath == second.absolutePath
-}
-
-private fun formatFileSize(bytes: Long): String {
-    if (bytes < 1024) return "$bytes B"
-    val units = arrayOf("KB", "MB", "GB", "TB")
-    var value = bytes.toDouble()
-    var unitIndex = -1
-    while (value >= 1024 && unitIndex < units.lastIndex) {
-        value /= 1024
-        unitIndex++
-    }
-    return String.format(Locale.US, "%.1f %s", value, units[unitIndex])
 }
