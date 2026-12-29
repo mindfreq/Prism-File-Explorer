@@ -196,7 +196,7 @@ fun FilesListColumns(tab: FilesTab) {
     ) {
         itemsIndexed(
             tab.activeFolderContent,
-            key = { _, item -> item.uid }
+            key = { _, item -> "${item.uniquePath}|${item.isFolder}" }
         ) { index, item ->
             val currentItemPath = item.uniquePath
             val isAlreadySelected = tab.selectedFiles.containsKey(currentItemPath)
@@ -230,7 +230,7 @@ fun FilesListGrid(tab: FilesTab) {
     ) {
         itemsIndexed(
             tab.activeFolderContent,
-            key = { _, item -> item.uid }
+            key = { _, item -> "${item.uniquePath}|${item.isFolder}" }
         ) { index, item ->
             val currentItemPath = item.uniquePath
             val isAlreadySelected = tab.selectedFiles.containsKey(currentItemPath)
@@ -539,7 +539,7 @@ private fun FileIcon(
                 )
                 .graphicsLayer { alpha = if (item.isHidden()) 0.4f else 1f },
         ) {
-            var useCoil by remember(item.uid) {
+            var useCoil by remember(item.uniquePath) {
                 mutableStateOf(canUseCoil(item) && !ThumbnailFailures.isKnownFailure(item))
             }
 
@@ -689,5 +689,5 @@ private fun handleLongClick(
         }
     }
     tab.lastSelectedFileIndex = index
-    tab.quickReloadFiles()
+    tab.onSelectionChange()
 }

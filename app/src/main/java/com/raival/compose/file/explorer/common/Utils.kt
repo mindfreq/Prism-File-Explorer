@@ -261,11 +261,7 @@ fun <T> List<T>.getIndexIf(condition: T.() -> Boolean): Int {
 }
 
 fun <A, B> HashMap<A, B>.removeIf(condition: (A, B) -> Boolean) {
-    keys.forEach {
-        if (condition(it, this[it]!!)) {
-            remove(it)
-        }
-    }
+    keys.filter { condition(it, this[it]!!) }.forEach { remove(it) }
 }
 
 /**

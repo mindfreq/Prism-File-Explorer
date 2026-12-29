@@ -31,6 +31,7 @@ import com.raival.compose.file.explorer.screen.main.tab.files.holder.LocalFileHo
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.VirtualFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ZipFileHolder
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileListCategory
+import com.raival.compose.file.explorer.screen.main.tab.files.misc.SelectionMap
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.anyFileType
 import com.raival.compose.file.explorer.screen.main.tab.files.misc.FileMimeType.apkFileType
 import com.raival.compose.file.explorer.screen.main.tab.files.provider.StorageProvider
@@ -73,8 +74,10 @@ class FilesTab(
         globalClass.preferencesManager.getViewConfigPrefsFor(activeFolder)
     )
 
-    val highlightedFiles = arrayListOf<String>()
-    val selectedFiles = linkedMapOf<String, ContentHolder>()
+    // Snapshot-observable so selection changes recompose only affected
+    // items instead of force-reloading the whole list.
+    val highlightedFiles = mutableStateListOf<String>()
+    val selectedFiles = SelectionMap<String, ContentHolder>()
     var lastSelectedFileIndex = -1
 
     var currentPathSegments by mutableStateOf(listOf<ContentHolder>())
@@ -244,7 +247,7 @@ class FilesTab(
     fun unselectAllFiles(quickReload: Boolean = true) {
         selectedFiles.clear()
         lastSelectedFileIndex = -1
-        if (quickReload) quickReloadFiles()
+        if (quickReload) onSelectionChange()
     }
 
     fun openFile(context: Context, item: ContentHolder) {
@@ -486,40 +489,6 @@ class FilesTab(
 
     private fun validateSearchResult() {
         globalClass.searchManager.searchResults.removeIf { !File(it.file.uniquePath).exists() }
-    }
-
-    fun quickReloadFiles() {
-        scope.launch {
-            // terminate if the tab is busy
-            if (isLoading) return@launch
-
-            // Put the content in a temporary list
-            val temp = arrayListOf<ContentHolder>().apply { addAll(activeFolderContent) }
-
-            // Recheck the back gesture
-            handleBackGesture = selectedFiles.isNotEmpty()
-                    || (activeFolder.hasParent() && !shouldNavigateToParentTab())
-
-            // Update the bottom bar options
-            _bottomOptionsBarState.update {
-                it.copy(
-                    showQuickOptions = selectedFiles.isNotEmpty(),
-                    showMoreOptionsButton = selectedFiles.isNotEmpty(),
-                    showEmptyRecycleBinButton = activeFolder is LocalFileHolder &&
-                            ((activeFolder as LocalFileHolder).hasParent(globalClass.recycleBinDir) ||
-                                    activeFolder.uniquePath == globalClass.recycleBinDir.uniquePath)
-                )
-            }
-
-            withContext(Dispatchers.Main) {
-                // Reload the list
-                activeFolderContent.clear()
-                activeFolderContent.addAll(temp)
-
-                // Update title and subtitle
-                requestHomeToolbarUpdate()
-            }
-        }
     }
 
     fun onSelectionChange() {
