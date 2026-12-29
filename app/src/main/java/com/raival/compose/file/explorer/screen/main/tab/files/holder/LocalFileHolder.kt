@@ -32,8 +32,9 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 
 class LocalFileHolder(val file: File) : ContentHolder() {
-    private var folderCount = 0
-    private var fileCount = 0
+    // -1 = not counted yet; 0 is a real count (empty folder) and must stay cached.
+    private var folderCount = -1
+    private var fileCount = -1
     private var timestamp = -1L
 
     override val displayName: String by lazy { file.name }
@@ -42,9 +43,13 @@ class LocalFileHolder(val file: File) : ContentHolder() {
 
     override val isFolder: Boolean by lazy { file.isDirectory }
 
+    // Cached after first read: item composition and date sorting read this
+    // constantly, and each uncached read is a stat syscall on the caller thread.
+    // hasSourceChanged() is the only fresh-read path.
     override val lastModified: Long
-        get() = file.lastModified().also {
-            if (timestamp == -1L) timestamp = it
+        get() {
+            if (timestamp == -1L) timestamp = file.lastModified()
+            return timestamp
         }
 
     override val size: Long by lazy { file.length() }
@@ -93,7 +98,10 @@ class LocalFileHolder(val file: File) : ContentHolder() {
         fileCount = 0
 
         return arrayListOf<LocalFileHolder>().apply {
-            file.listFiles()?.forEach { add(LocalFileHolder(it)) }
+            file.listFiles()?.forEach { child ->
+                if (child.isFile) fileCount++ else folderCount++
+                add(LocalFileHolder(child))
+            }
         }
     }
 
@@ -157,11 +165,11 @@ class LocalFileHolder(val file: File) : ContentHolder() {
     }
 
     override suspend fun getContentCount(): ContentCount {
-        if (fileCount == 0 && folderCount == 0) {
-            file.listFiles()?.let { list ->
-                list.forEach {
-                    if (it.isFile) fileCount++ else folderCount++
-                }
+        if (fileCount < 0 || folderCount < 0) {
+            fileCount = 0
+            folderCount = 0
+            file.listFiles()?.forEach {
+                if (it.isFile) fileCount++ else folderCount++
             }
         }
 
@@ -199,10 +207,10 @@ class LocalFileHolder(val file: File) : ContentHolder() {
 
     fun exists() = runBlocking { isValid() }
 
-    fun hasSourceChanged() = timestamp isNot -1L && lastModified isNot timestamp
+    fun hasSourceChanged() = timestamp isNot -1L && file.lastModified() isNot timestamp
 
     fun resetCachedTimestamp() {
-        timestamp = lastModified
+        timestamp = file.lastModified()
     }
 
     fun getAppsHandlingFile(mimeType: String = emptyString): List<OpenWithActivityHolder> {

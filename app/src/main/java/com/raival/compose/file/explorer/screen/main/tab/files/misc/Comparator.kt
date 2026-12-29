@@ -1,7 +1,6 @@
 package com.raival.compose.file.explorer.screen.main.tab.files.misc
 
 import com.raival.compose.file.explorer.screen.main.tab.files.holder.ContentHolder
-import java.util.Locale
 
 val sortFoldersFirst = Comparator { file1: ContentHolder, file2: ContentHolder ->
     if (file1.isFolder && !file2.isFolder) {
@@ -37,16 +36,16 @@ val sortNameRev = Comparator { file1: ContentHolder, file2: ContentHolder ->
     naturalCompare(file2.displayName, file1.displayName)
 }
 
-private fun naturalCompare(str1: String, str2: String): Int {
-    val s1 = str1.lowercase(Locale.getDefault())
-    val s2 = str2.lowercase(Locale.getDefault())
+// Case-insensitive natural ordering without allocating lowercased copies of
+// both names on every comparison (sorting does O(n log n) comparisons).
+internal fun naturalCompare(s1: String, s2: String): Int {
 
     var i1 = 0
     var i2 = 0
 
     while (i1 < s1.length && i2 < s2.length) {
-        val c1 = s1[i1]
-        val c2 = s2[i2]
+        val c1 = s1[i1].lowercaseChar()
+        val c2 = s2[i2].lowercaseChar()
 
         if (c1.isDigit() && c2.isDigit()) {
             // Parse numbers directly without regex

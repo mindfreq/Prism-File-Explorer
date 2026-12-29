@@ -91,29 +91,25 @@ abstract class ContentHolder {
         val sortingPrefs = globalClass.preferencesManager.getSortingPrefsFor(this)
 
         return listContent().apply {
-            when (sortingPrefs.sortMethod) {
-                SORT_BY_NAME -> {
-                    sortWith(if (sortingPrefs.reverseSorting) sortNameRev else sortName)
-                }
-
-                SORT_BY_DATE -> {
-                    sortWith(if (sortingPrefs.reverseSorting) sortOlderFirst else sortNewerFirst)
-                }
-
-                SORT_BY_SIZE -> {
-                    sortWith(if (sortingPrefs.reverseSorting) sortLargerFirst else sortSmallerFirst)
-                }
-
-                SORT_BY_TYPE -> {
-                    sortWith(if (sortingPrefs.reverseSorting) sortTypeRev else sortType)
-                }
-            }
-
-            if (sortingPrefs.showFoldersFirst) sortWith(sortFoldersFirst)
-
+            // Filter before sorting so hidden entries cost no comparisons.
             if (!globalClass.preferencesManager.showHiddenFiles) {
                 removeIf { it.isHidden() }
             }
+
+            val baseComparator = when (sortingPrefs.sortMethod) {
+                SORT_BY_NAME -> if (sortingPrefs.reverseSorting) sortNameRev else sortName
+                SORT_BY_DATE -> if (sortingPrefs.reverseSorting) sortOlderFirst else sortNewerFirst
+                SORT_BY_SIZE -> if (sortingPrefs.reverseSorting) sortLargerFirst else sortSmallerFirst
+                SORT_BY_TYPE -> if (sortingPrefs.reverseSorting) sortTypeRev else sortType
+                else -> sortName
+            }
+
+            // One chained sort instead of sorting twice (stable sort made the
+            // second pass equivalent to this comparator chain).
+            sortWith(
+                if (sortingPrefs.showFoldersFirst) sortFoldersFirst.then(baseComparator)
+                else baseComparator
+            )
         }
     }
 

@@ -591,15 +591,9 @@ private fun FileDetails(
     fontSize: Int,
     isHighlighted: Boolean
 ) {
-    var details by remember(
-        key1 = currentItemPath,
-        key2 = item.lastModified
-    ) { mutableStateOf(emptyString) }
+    var details by remember(key1 = currentItemPath) { mutableStateOf(emptyString) }
 
-    LaunchedEffect(
-        key1 = currentItemPath,
-        key2 = item.lastModified
-    ) {
+    LaunchedEffect(key1 = currentItemPath) {
         if (details.isEmpty()) {
             val det = withContext(IO) {
                 item.getDetails()
@@ -630,15 +624,9 @@ private fun FileDetailsCompact(
     isHighlighted: Boolean
 ) {
     Isolate {
-        var details by remember(
-            key1 = currentItemPath,
-            key2 = item.lastModified
-        ) { mutableStateOf(emptyString) }
+        var details by remember(key1 = currentItemPath) { mutableStateOf(emptyString) }
 
-        LaunchedEffect(
-            key1 = currentItemPath,
-            key2 = item.lastModified
-        ) {
+        LaunchedEffect(key1 = currentItemPath) {
             if (details.isEmpty()) {
                 val det = item.getDetails()
                 withContext(Dispatchers.Main) { details = det }
