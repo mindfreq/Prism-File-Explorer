@@ -46,7 +46,7 @@ concurrency:
 
 jobs:
   build:
-    name: Lint, test and build APKs
+    name: Lint, test and build Release APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,7 +107,7 @@ jobs:
             echo "PRISM_KEYSTORE_PATH=$keystore_path" >> "$GITHUB_ENV"
           fi
 
-      - name: Build debug and release APKs
+      - name: Build signed Release APK
         env:
           # Optional release signing via secrets PRISM_KEYSTORE_BASE64,
           # PRISM_KEYSTORE_PASSWORD, PRISM_KEY_ALIAS, PRISM_KEY_PASSWORD.
@@ -115,7 +115,7 @@ jobs:
           PRISM_KEYSTORE_PASSWORD: ${{ secrets.PRISM_KEYSTORE_PASSWORD }}
           PRISM_KEY_ALIAS: ${{ secrets.PRISM_KEY_ALIAS }}
           PRISM_KEY_PASSWORD: ${{ secrets.PRISM_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleDebug :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/build.log"; exit ${PIPESTATUS[0]}
+        run: ./gradlew :app:assembleRelease 2>&1 | tee "$RUNNER_TEMP/build.log"; exit ${PIPESTATUS[0]}
 
       - name: Prepare build failure report
         if: failure()
@@ -141,7 +141,7 @@ jobs:
 
       - name: Report APK sizes
         run: |
-          for apk in app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk; do
+          for apk in app/build/outputs/apk/release/*.apk; do
             size=$(stat -c%s "$apk")
             echo "::notice::APK size $apk: $size bytes"
             echo "- $apk: $size bytes" >> "$GITHUB_STEP_SUMMARY"
@@ -158,13 +158,11 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
-      - name: Upload APKs
+      - name: Upload R8 mapping
         uses: actions/upload-artifact@v4
         with:
-          name: prism-debug-and-mapping
-          path: |
-            app/build/outputs/apk/debug/*.apk
-            app/build/outputs/mapping/release/mapping.txt
+          name: prism-r8-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
       # Manual runs only: publish a GitHub Release with the signed APK.
       # Push/PR runs never reach this step. Re-running with an existing
