@@ -24,13 +24,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.max
 import kotlin.math.min
 
 class MainActivityManager {
-    val managerScope = CoroutineScope(Dispatchers.IO)
+    val managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(MainActivityState())
     val state = _state.asStateFlow()
 
@@ -39,10 +40,14 @@ class MainActivityManager {
      */
     fun setup() {
         managerScope.launch {
-            _state.update {
-                it.copy(
-                    storageDevices = StorageProvider.getStorageDevices(globalClass)
-                )
+            try {
+                _state.update {
+                    it.copy(
+                        storageDevices = StorageProvider.getStorageDevices(globalClass)
+                    )
+                }
+            } catch (e: Exception) {
+                logger.logError(e)
             }
         }
     }
@@ -375,41 +380,53 @@ class MainActivityManager {
 
     fun loadStartupTabs() {
         managerScope.launch {
-            val startupTabs: StartupTabs =
-                if (globalClass.preferencesManager.rememberLastSession)
-                    fromJson(globalClass.preferencesManager.lastSessionTabs)
-                        ?: StartupTabs.default()
-                else fromJson(globalClass.preferencesManager.startupTabs)
+            try {
+                val parsed: StartupTabs? =
+                    if (globalClass.preferencesManager.rememberLastSession)
+                        fromJson(globalClass.preferencesManager.lastSessionTabs)
+                    else fromJson(globalClass.preferencesManager.startupTabs)
+                // Gson can produce a StartupTabs whose tabs list is null
+                // (e.g. stored JSON from another build); never let that
+                // crash startup.
+                @Suppress("UNCHECKED_CAST")
+                val startupTabs = parsed?.takeIf { (it.tabs as List<*>?) != null }
                     ?: StartupTabs.default()
 
-            val tabs = arrayListOf<Tab>()
-            val index = 0
+                val tabs = arrayListOf<Tab>()
+                val index = 0
 
-            startupTabs.tabs.forEachIndexed { _, tab ->
-                val newTab = when (tab.type) {
-                    StartupTabType.FILES -> FilesTab(LocalFileHolder(File(tab.extra)))
-                    StartupTabType.APPS -> AppsTab()
-                    else -> HomeTab()
+                startupTabs.tabs.forEach { tab ->
+                    val newTab = when (tab?.type) {
+                        StartupTabType.FILES ->
+                            FilesTab(LocalFileHolder(File(tab.extra ?: emptyString)))
+                        StartupTabType.APPS -> AppsTab()
+                        else -> HomeTab()
+                    }
+                    tabs.add(newTab)
                 }
-                tabs.add(newTab)
-            }
+                if (tabs.isEmpty()) tabs.add(HomeTab())
 
-            // Update the state first
-            _state.update {
-                it.copy(
-                    tabs = tabs,
-                    selectedTabIndex = index
-                )
-            }
+                _state.update {
+                    it.copy(
+                        tabs = tabs,
+                        selectedTabIndex = index
+                    )
+                }
 
-            // Call callbacks on tabs AFTER state update
-            tabs.forEachIndexed { tabIndex, tab ->
-                if (tabIndex == index) {
-                    // This is the selected tab
-                    if (tab.isCreated) {
-                        tab.onTabResumed()
-                    } else {
-                        tab.onTabStarted()
+                tabs.forEachIndexed { tabIndex, tab ->
+                    if (tabIndex == index) {
+                        if (tab.isCreated) {
+                            tab.onTabResumed()
+                        } else {
+                            tab.onTabStarted()
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                logger.logError(e)
+                if (_state.value.tabs.isEmpty()) {
+                    _state.update {
+                        it.copy(tabs = listOf(HomeTab()), selectedTabIndex = 0)
                     }
                 }
             }

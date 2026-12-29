@@ -74,6 +74,9 @@ data class HomeLayout(
 ) {
     // Adds missing sections for backward compatibility with older saved layouts
     fun getSections(): List<HomeSectionConfig> {
+        // Gson can leave sections null for JSON written by another build.
+        @Suppress("UNCHECKED_CAST")
+        if ((sections as List<*>?) == null) return getDefaultHomeLayout().getSections()
         // Add Pinned Files if missing (for layouts saved before v1.3.2)
         if (sections.find { it.id == HomeSectionIds.PINNED_FILES } == null) {
             return sections.plus(

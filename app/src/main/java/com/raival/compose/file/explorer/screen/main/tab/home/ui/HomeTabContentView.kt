@@ -109,7 +109,9 @@ fun ColumnScope.HomeTabContentView(tab: HomeTab) {
                 } catch (e: Exception) {
                     logger.logError(e)
                     getDefaultHomeLayout()
-                }.getSections().filter { it.isEnabled }.sortedBy { it.order }
+                }?.getSections()?.filter { it.isEnabled }?.sortedBy { it.order }
+                    ?: getDefaultHomeLayout().getSections()
+                        .filter { it.isEnabled }.sortedBy { it.order }
 
                 enabledSections.addAll(config)
             }

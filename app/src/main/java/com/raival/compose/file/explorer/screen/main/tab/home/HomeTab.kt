@@ -29,12 +29,13 @@ import com.raival.compose.file.explorer.screen.main.tab.home.holder.HomeCategory
 import com.raival.compose.file.explorer.screen.main.tab.home.holder.RecentFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 
 class HomeTab : Tab() {
     override val id = globalClass.generateUid()
-    val scope = CoroutineScope(Dispatchers.IO)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override val header = globalClass.getString(R.string.home_tab_header)
     val recentFiles = mutableStateListOf<RecentFile>()
     val pinnedFiles = arrayListOf<LocalFileHolder>()

@@ -13,8 +13,8 @@ android {
         applicationId = "com.raival.compose.file.explorer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.3.3"
+        versionCode = 12
+        versionName = "1.3.4"
     }
 
     dependenciesInfo {
@@ -39,7 +39,10 @@ android {
             if (!System.getenv("PRISM_KEYSTORE_PATH").isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
-            isShrinkResources = true
+            // Resource shrinking stays off, as in the original project:
+            // it was enabled during the revival and is a suspect in the
+            // 1.3.3 Release startup crash.
+            isShrinkResources = false
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

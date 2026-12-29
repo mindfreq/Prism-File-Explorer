@@ -20,9 +20,18 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--keep class com.raival.compose.file.explorer.App { *; }
--keep class * extends android.app.Activity { *; }
--keep class * extends android.app.Service { *; }
+# The app relies on Gson reflection over its own model classes
+# (startup tabs, home layout, preferences, logs) and on reflective
+# access in bundled libraries, so the whole app package is kept,
+# as in the original project. Narrowing this crashed the signed
+# Release on startup while Debug worked.
+-keep class com.raival.compose.file.explorer.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 -keep class org.eclipse.tm4e.** { *; }
 -keep class org.joni.** { *; }
 -keep class android.content.** { *; }
